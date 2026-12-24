@@ -223,8 +223,9 @@ public class MainActivity extends Activity {
         Db.TripStats st = db.tripStatsOn(Shift.today());
         boolean on = TrackService.running;
         double totalKm = db.totalKmAllTime();
+        boolean oilEnabled = Prefs.oilEnabled(this);
         double oilRem = Db.r2(Prefs.oilIntervalKm(this) - Math.max(0, totalKm - Prefs.oilStartTotalKm(this)));
-        boolean oilSoon = oilRem <= 150 && totalKm > 0;
+        boolean oilSoon = oilEnabled && oilRem <= 150 && totalKm > 0;
 
         LinearLayout card = Ui.row(this);
         card.setBackground(Ui.ripple(Ui.CARD, 16, oilSoon ? Ui.WARN : Ui.LINE, 1));

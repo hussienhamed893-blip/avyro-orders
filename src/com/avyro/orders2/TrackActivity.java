@@ -544,31 +544,134 @@ public class TrackActivity extends Activity {
     private void buildFuelCard(Db.TripStats st, Db.Totals totals) {
         double kml = Prefs.fuelKmPerLiter(this);
         double price = Prefs.fuelPrice(this);
+        boolean configured = price > 0 && kml > 0;
         double liters = st.km / Math.max(1.0, kml);
-        double fuelCost = Db.r2(liters * price);
+        double fuelCost = configured ? Db.r2(liters * price) : 0;
         double incomePerKm = st.km >= 0.2 ? Db.r2(totals.fee / st.km) : 0;
         double netAfterFuel = Db.r2(totals.fee - fuelCost);
 
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.tv(this, "البنزين والدخل لكل كيلو", 13f, Ui.MUTED, true));
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.tv(this, "البنزين والدخل لكل كيلو", 13.5f, Ui.INK, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView editBtn = Ui.pill(this, "تعديل", Ui.PANEL, Ui.INFO, 11.5f);
+        editBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showFuelSheet();
+            }
+        });
+        head.addView(editBtn);
+        card.addView(head);
         card.addView(Ui.gap(this, 8));
+
         LinearLayout r1 = Ui.row(this);
         r1.addView(Ui.tile(this, "الدخل / كم", incomePerKm > 0 ? Ui.eg(incomePerKm) : "—", Ui.GREEN),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         r1.addView(Ui.hgap(this, 6));
-        r1.addView(Ui.tile(this, "البنزين التقريبي", Ui.eg(fuelCost), Ui.CASH),
+        r1.addView(Ui.tile(this, "البنزين التقريبي", configured ? Ui.eg(fuelCost) : "—", Ui.CASH),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(r1);
         card.addView(Ui.gap(this, 6));
         card.addView(Ui.line(this, "التوصيل النهاردة", Ui.eg(totals.fee), Ui.INK, false));
-        card.addView(Ui.line(this, "الصافي بعد البنزين", Ui.eg(netAfterFuel),
-                netAfterFuel >= 0 ? Ui.GREEN : Ui.DANGER, true));
-        card.addView(Ui.tv(this, "الحساب بناءً على " + Db.num(kml) + " كم/لتر وسعر اللتر "
-                + Db.num(price) + " ج.م (تقدر تعدلهم في الإعدادات).", 11f, Ui.MUTED, false));
+        if (configured) {
+            card.addView(Ui.line(this, "الصافي بعد البنزين", Ui.eg(netAfterFuel),
+                    netAfterFuel >= 0 ? Ui.GREEN : Ui.DANGER, true));
+            card.addView(Ui.tv(this, "اللتر بيمشي " + Db.num(kml) + " كم • سعر اللتر "
+                    + Db.num(price) + " ج.م", 11.5f, Ui.MUTED, false));
+        } else {
+            card.addView(Ui.tv(this, "اضغط «تعديل» واكتب سعر اللتر واللتر بيمشي كام كيلو.",
+                    11.5f, Ui.MUTED, false));
+        }
         root.addView(card);
     }
 
+    private void showFuelSheet() {
+        LinearLayout content = Ui.column(this);
+        final android.app.Dialog[] ref = new android.app.Dialog[1];
+
+        content.addView(Ui.tv(this, "إعدادات البنزين", 17f, Ui.INK, true));
+        content.addView(Ui.tv(this, "اكتب سعر اللتر والاستهلاك الحقيقي لموتوسيكلك (0 لإيقاف حساب البنزين).",
+                12f, Ui.MUTED, false));
+        content.addView(Ui.gap(this, 12));
+
+        content.addView(Ui.tv(this, "سعر لتر البنزين (ج.م)", 12f, Ui.MUTED, true));
+        final EditText priceEt = sheetInput(Db.num(Prefs.fuelPrice(this)), "مثال 15.25");
+        content.addView(priceEt);
+        content.addView(Ui.gap(this, 10));
+
+        content.addView(Ui.tv(this, "اللتر بيمشي كام كيلو؟ (كم / لتر)", 12f, Ui.MUTED, true));
+        final EditText kmlEt = sheetInput(Db.num(Prefs.fuelKmPerLiter(this)), "مثال 35");
+        content.addView(kmlEt);
+        content.addView(Ui.gap(this, 14));
+
+        LinearLayout btns = Ui.row(this);
+        TextView save = Ui.button(this, "حفظ", Ui.GREEN, Ui.ON_ACCENT, 14.5f);
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String pRaw = Ui.cleanNumber(priceEt.getText().toString().trim());
+                String kRaw = Ui.cleanNumber(kmlEt.getText().toString().trim());
+                double p;
+                double k;
+                try {
+                    p = pRaw.length() == 0 ? 0 : Double.parseDouble(pRaw);
+                    k = kRaw.length() == 0 ? 0 : Double.parseDouble(kRaw);
+                } catch (Exception e) {
+                    Ui.toast(TrackActivity.this, "اكتب أرقام صحيحة");
+                    return;
+                }
+                if (p < 0 || k <= 0) {
+                    Ui.toast(TrackActivity.this, "اكتب عدد كم/لتر أكبر من 0 وسعر غير سالب");
+                    return;
+                }
+                Prefs.setFuelPrice(TrackActivity.this, p);
+                Prefs.setFuelKmPerLiter(TrackActivity.this, k);
+                if (ref[0] != null) ref[0].dismiss();
+                Ui.toast(TrackActivity.this, "اتحفظت بيانات البنزين ✓");
+                draw();
+            }
+        });
+        btns.addView(save, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        btns.addView(Ui.hgap(this, 8));
+        TextView clear = Ui.button(this, "إيقاف الحساب", Ui.PANEL, Ui.MUTED, 13f);
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Prefs.setFuelPrice(TrackActivity.this, 0);
+                if (ref[0] != null) ref[0].dismiss();
+                Ui.toast(TrackActivity.this, "اتوقف حساب البنزين");
+                draw();
+            }
+        });
+        btns.addView(clear);
+        content.addView(btns);
+
+        ref[0] = Ui.sheet(this, content, true);
+        ref[0].show();
+    }
+
     private void buildOilCard() {
+        LinearLayout card = Ui.card(this);
+        if (!Prefs.oilEnabled(this)) {
+            LinearLayout row = Ui.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(Ui.tv(this, "عداد غيار الزيت محذوف حالياً", 13f, Ui.MUTED, false),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView add = Ui.pill(this, "+ إضافة عداد زيت", Ui.GREEN_SOFT, Ui.GREEN, 11.5f);
+            add.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showOilSheet(true);
+                }
+            });
+            row.addView(add);
+            card.addView(row);
+            root.addView(card);
+            return;
+        }
+
         double totalKm = db.totalKmAllTime();
         double startKm = Prefs.oilStartTotalKm(this);
         double interval = Prefs.oilIntervalKm(this);
@@ -577,17 +680,27 @@ public class TrackActivity extends Activity {
         boolean warn = rem <= 150;
         int color = rem <= 0 ? Ui.DANGER : (warn ? Ui.WARN : Ui.GREEN);
 
-        LinearLayout card = Ui.card(this);
         LinearLayout head = Ui.row(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(Ui.tv(this, "عداد غيار الزيت", 13.5f, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(Ui.tv(this, rem <= 0 ? "ميعاد الغيار الآن!" : "باقي " + Geo.fmtKm(rem),
-                12f, color, true));
+        TextView edit = Ui.pill(this, "تعديل", Ui.PANEL, Ui.INFO, 11.5f);
+        edit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showOilSheet(false);
+            }
+        });
+        head.addView(edit);
         card.addView(head);
         card.addView(Ui.gap(this, 6));
 
-        card.addView(Ui.tv(this, Geo.fmtKm(driven) + " من " + Geo.fmtKm(interval), 12f, Ui.MUTED, false));
+        LinearLayout subRow = Ui.row(this);
+        subRow.addView(Ui.tv(this, Geo.fmtKm(driven) + " من " + Geo.fmtKm(interval), 12f, Ui.MUTED, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        subRow.addView(Ui.tv(this, rem <= 0 ? "ميعاد الغيار الآن!" : "باقي " + Geo.fmtKm(rem),
+                12f, color, true));
+        card.addView(subRow);
         card.addView(Ui.gap(this, 6));
 
         float done = Math.min(1f, interval <= 0 ? 0f : (float) (driven / interval));
@@ -604,7 +717,8 @@ public class TrackActivity extends Activity {
         card.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(7)));
         card.addView(Ui.gap(this, 10));
 
-        TextView reset = Ui.pill(this, "تم تغيير الزيت — تصفير العداد", Ui.PANEL, Ui.INK, 12f);
+        LinearLayout actions = Ui.row(this);
+        TextView reset = Ui.pill(this, "تم تغيير الزيت — تصفير", Ui.PANEL, Ui.INK, 12f);
         reset.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -622,8 +736,109 @@ public class TrackActivity extends Activity {
                 b.show();
             }
         });
-        card.addView(reset);
+        actions.addView(reset, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        actions.addView(Ui.hgap(this, 8));
+
+        TextView del = Ui.pill(this, "حذف العداد", Ui.DANGER_SOFT, Ui.DANGER, 12f);
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                AlertDialog.Builder b = Ui.dialog(TrackActivity.this, "تحذف عداد غيار الزيت؟");
+                b.setMessage("تقدر ترجّعه تاني في أي وقت من زرار «+ إضافة عداد زيت».");
+                b.setPositiveButton("احذف", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        Prefs.setOilEnabled(TrackActivity.this, false);
+                        Ui.toast(TrackActivity.this, "اتحذف عداد الزيت");
+                        draw();
+                    }
+                });
+                b.setNegativeButton("لأ", null);
+                b.show();
+            }
+        });
+        actions.addView(del);
+        card.addView(actions);
         root.addView(card);
+    }
+
+    private void showOilSheet(final boolean enabling) {
+        final double totalKm = db.totalKmAllTime();
+        final double curDriven = enabling ? 0 : Math.max(0, Db.r2(totalKm - Prefs.oilStartTotalKm(this)));
+        LinearLayout content = Ui.column(this);
+        final android.app.Dialog[] ref = new android.app.Dialog[1];
+
+        content.addView(Ui.tv(this, enabling ? "إضافة عداد غيار زيت" : "تعديل عداد غيار الزيت",
+                17f, Ui.INK, true));
+        content.addView(Ui.tv(this, "حدد المسافة اللي بتغيّر عندها الزيت (مثلاً 800 أو 1000 أو 2000 أو 3000 كم).",
+                12f, Ui.MUTED, false));
+        content.addView(Ui.gap(this, 12));
+
+        content.addView(Ui.tv(this, "تغيير الزيت كل (كم)", 12f, Ui.MUTED, true));
+        final EditText intEt = sheetInput(Db.num(Prefs.oilIntervalKm(this)), "مثال 1000");
+        content.addView(intEt);
+        content.addView(Ui.gap(this, 10));
+
+        content.addView(Ui.tv(this, "مشيت كام كيلو بالفعل من آخر غيار؟ (اختياري)", 12f, Ui.MUTED, true));
+        final EditText drvEt = sheetInput(Db.num(curDriven), "0");
+        content.addView(drvEt);
+        content.addView(Ui.gap(this, 14));
+
+        TextView save = Ui.button(this, "حفظ", Ui.GREEN, Ui.ON_ACCENT, 14.5f);
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String iRaw = Ui.cleanNumber(intEt.getText().toString().trim());
+                String dRaw = Ui.cleanNumber(drvEt.getText().toString().trim());
+                double interval;
+                double driven;
+                try {
+                    interval = iRaw.length() == 0 ? 0 : Double.parseDouble(iRaw);
+                    driven = dRaw.length() == 0 ? 0 : Double.parseDouble(dRaw);
+                } catch (Exception e) {
+                    Ui.toast(TrackActivity.this, "اكتب أرقام صحيحة");
+                    return;
+                }
+                if (interval < 50) {
+                    Ui.toast(TrackActivity.this, "اكتب مسافة غيار الزيت 50 كم أو أكتر");
+                    return;
+                }
+                if (driven < 0) {
+                    driven = 0;
+                }
+                Prefs.setOilIntervalKm(TrackActivity.this, interval);
+                Prefs.setOilStartTotalKm(TrackActivity.this, totalKm - driven);
+                Prefs.setOilEnabled(TrackActivity.this, true);
+                if (ref[0] != null) ref[0].dismiss();
+                Ui.toast(TrackActivity.this, "اتحفظ عداد الزيت ✓");
+                draw();
+            }
+        });
+        content.addView(save);
+
+        ref[0] = Ui.sheet(this, content, true);
+        ref[0].show();
+    }
+
+    private EditText sheetInput(String val, String hint) {
+        EditText e = new EditText(this);
+        e.setText(val);
+        e.setHint(hint);
+        e.setHintTextColor(Ui.MUTED);
+        e.setTextColor(Ui.INK);
+        e.setTypeface(Ui.font(false));
+        e.setFontFeatureSettings("tnum");
+        e.setTextSize(16f);
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        e.setTextDirection(View.TEXT_DIRECTION_RTL);
+        e.setBackground(Ui.box(Ui.FIELD, 12, Ui.LINE, 1));
+        e.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(5);
+        e.setLayoutParams(lp);
+        return e;
     }
 
     private void buildPlacesCard(String today) {

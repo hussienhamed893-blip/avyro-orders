@@ -721,7 +721,11 @@ final class Ui {
     }
 
     static String eg(double v) {
-        return money(v) + " ج.م";
+        double r = Db.r2(v);
+        if (r < 0) {
+            return "\u200E−" + money(-r) + "\u200E ج.م";
+        }
+        return money(r) + " ج.م";
     }
 
     static AlertDialog.Builder dialog(Context c, String title) {

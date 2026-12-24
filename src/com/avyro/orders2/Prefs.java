@@ -125,6 +125,14 @@ final class Prefs {
         p(c).edit().putLong("oil_start_km", Double.doubleToLongBits(Math.max(0.0, totalKm))).apply();
     }
 
+    static boolean oilEnabled(Context c) {
+        return p(c).getBoolean("oil_enabled", true);
+    }
+
+    static void setOilEnabled(Context c, boolean on) {
+        p(c).edit().putBoolean("oil_enabled", on).apply();
+    }
+
     static int pruneDays(Context c) {
         return p(c).getInt("prune_days", 60);
     }
