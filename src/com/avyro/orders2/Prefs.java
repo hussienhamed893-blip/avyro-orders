@@ -58,15 +58,6 @@ final class Prefs {
         p(c).edit().putBoolean("counts", on).apply();
     }
 
-    /** "app" = the tone built into the app, "system" = the phone's own notification tone. */
-    static String tone(Context c, int shop) {
-        return p(c).getString(shop == Db.SHOP_Z ? "tone_z" : "tone_b", "app");
-    }
-
-    static void setTone(Context c, int shop, String which) {
-        p(c).edit().putString(shop == Db.SHOP_Z ? "tone_z" : "tone_b", which).apply();
-    }
-
     /** The restaurant last selected in the order form, used as the default next time. */
     static int shop(Context c) {
         return p(c).getInt("shop", Db.SHOP_B);

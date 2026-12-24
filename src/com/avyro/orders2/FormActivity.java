@@ -181,7 +181,9 @@ public class FormActivity extends Activity {
         e.setHint(hint);
         e.setHintTextColor(Ui.MUTED);
         e.setTextColor(Ui.INK);
-        e.setTextSize(17f);
+        e.setTypeface(Ui.font(false));
+        e.setFontFeatureSettings("tnum");
+        e.setTextSize(16.5f);
         e.setInputType(type);
         e.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         e.setTextDirection(View.TEXT_DIRECTION_RTL);
@@ -325,7 +327,6 @@ public class FormActivity extends Activity {
         long shift = db.ensureShift();
         db.addOrder(shift, shop, inv, amount, delivery, Math.max(0, zone + 1), visa, now, dup ? Db.REVIEW : Db.NEW);
         Prefs.setShop(this, shop);
-        Ui.playSound(this, shop);
         if (dup) {
             Ui.toast(this, "نفس رقم الأوردر متسجل النهاردة — راح لـ«المراجعة»");
         } else {

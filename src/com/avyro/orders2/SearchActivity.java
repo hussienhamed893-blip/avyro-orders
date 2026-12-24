@@ -39,7 +39,9 @@ public class SearchActivity extends Activity {
         box.setHint("رقم الأوردر");
         box.setHintTextColor(Ui.MUTED);
         box.setTextColor(Ui.INK);
-        box.setTextSize(18f);
+        box.setTypeface(Ui.font(false));
+        box.setFontFeatureSettings("tnum");
+        box.setTextSize(17f);
         box.setSingleLine(true);
         box.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         box.setTextDirection(View.TEXT_DIRECTION_RTL);

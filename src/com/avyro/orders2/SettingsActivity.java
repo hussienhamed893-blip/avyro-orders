@@ -16,49 +16,6 @@ public class SettingsActivity extends Activity {
 
     private final EditText[] fees = new EditText[Prefs.ZONES.length];
     private EditText target;
-    private LinearLayout soundCard;
-
-    /** Two restaurants, two tones, and he can change either one. */
-    private void fillSound() {
-        soundCard.removeAllViews();
-        soundCard.addView(Ui.tv(this, "صوت تسجيل الأوردر", 12f, Ui.MUTED, true));
-        soundCard.addView(Ui.tv(this, "رنة التطبيق صوت صغير قصير على قناة الإشعارات، "
-                + "ونغمات النظام بتستخدم نغمة إشعارات التليفون.", 11f, Ui.MUTED, false));
-        for (int shop = Db.SHOP_B; shop <= Db.SHOP_Z; shop++) {
-            soundCard.addView(soundRow(shop));
-        }
-    }
-
-    private LinearLayout soundRow(final int shop) {
-        LinearLayout row = Ui.row(this);
-        row.setPadding(0, Ui.dp(8), 0, 0);
-        row.addView(Ui.tv(this, Db.name(shop), 14f, Ui.shopColor(shop), true),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        String[] labels = {"رنة التطبيق", "نغمات النظام"};
-        String[] values = {"app", "system"};
-        for (int i = 0; i < labels.length; i++) {
-            final String which = values[i];
-            boolean on = Prefs.tone(this, shop).equals(which);
-            TextView chip = Ui.pill(this, labels[i], on ? Ui.shopColor(shop) : Ui.CARD,
-                    on ? Ui.ON_ACCENT : Ui.INK, 11f);
-            if (!on) {
-                chip.setBackground(Ui.box(Ui.CARD, 12, Ui.LINE, 1));
-            }
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    Prefs.setTone(SettingsActivity.this, shop, which);
-                    Ui.playSound(SettingsActivity.this, shop);
-                    fillSound();
-                }
-            });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            p.setMargins(0, 0, Ui.dp(6), 0);
-            row.addView(chip, p);
-        }
-        return row;
-    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -110,7 +67,9 @@ public class SettingsActivity extends Activity {
         target = new EditText(this);
         target.setText(String.valueOf(Prefs.target(this)));
         target.setInputType(InputType.TYPE_CLASS_NUMBER);
-        target.setTextSize(17f);
+        target.setTypeface(Ui.font(false));
+        target.setFontFeatureSettings("tnum");
+        target.setTextSize(16.5f);
         target.setTextColor(Ui.INK);
         target.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         target.setTextDirection(View.TEXT_DIRECTION_RTL);
@@ -118,12 +77,6 @@ public class SettingsActivity extends Activity {
         target.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
         targetCard.addView(target);
         root.addView(targetCard);
-
-        root.addView(Ui.gap(this, 12));
-        soundCard = Ui.card(this);
-        fillSound();
-        root.addView(soundCard);
-
 
         root.addView(Ui.gap(this, 12));
         LinearLayout zoneCard = Ui.card(this);
@@ -136,6 +89,8 @@ public class SettingsActivity extends Activity {
             EditText e = new EditText(this);
             e.setText(Ui.money(current[i]));
             e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            e.setTypeface(Ui.font(false));
+            e.setFontFeatureSettings("tnum");
             e.setTextSize(15f);
             e.setTextColor(Ui.INK);
             e.setGravity(Gravity.CENTER);

@@ -1,31 +1,31 @@
 package com.avyro.orders2;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
-import android.content.res.AssetFileDescriptor;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.media.AudioAttributes;
-import android.media.MediaPlayer;
-import android.media.Ringtone;
-import android.media.RingtoneManager;
-import android.net.Uri;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -37,7 +37,8 @@ import java.util.Locale;
 
 /**
  * Shared design system: two harmonious themes (Obsidian Calm dark default and Daylight high-contrast),
- * crisp corner radii, ripple feedback, tabular numerals, and lightweight vector-drawn icons.
+ * bundled IBM Plex Sans Arabic typography, ripple feedback, tabular numerals, animations,
+ * rounded modal bottom sheets, and lightweight vector-drawn icons.
  */
 final class Ui {
 
@@ -66,8 +67,8 @@ final class Ui {
 
     private static boolean light;
     private static float density = 3f;
-    private static Ringtone playing;
-    private static MediaPlayer tone;
+    private static Typeface regularFont = Typeface.DEFAULT;
+    private static Typeface boldFont = Typeface.DEFAULT_BOLD;
 
     private Ui() {
     }
@@ -75,7 +76,18 @@ final class Ui {
     /** Called once from Application and whenever the user switches theme. */
     static void init(Context c) {
         density = c.getResources().getDisplayMetrics().density;
+        try {
+            regularFont = c.getResources().getFont(R.font.plex_arabic_regular);
+            boldFont = c.getResources().getFont(R.font.plex_arabic_bold);
+        } catch (Throwable ignored) {
+            regularFont = Typeface.DEFAULT;
+            boldFont = Typeface.DEFAULT_BOLD;
+        }
         applyTheme(c);
+    }
+
+    static Typeface font(boolean bold) {
+        return bold ? boldFont : regularFont;
     }
 
     static void applyTheme(Context c) {
@@ -182,6 +194,15 @@ final class Ui {
         return d;
     }
 
+    static GradientDrawable topRounded(int fill, float radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(fill);
+        float r = dp(radius);
+        d.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        return d;
+    }
+
     static Drawable ripple(int fill, float radius, int stroke, float w) {
         GradientDrawable content = box(fill, radius, stroke, w);
         GradientDrawable mask = box(0xFFFFFFFF, radius, 0, 0);
@@ -193,13 +214,12 @@ final class Ui {
         t.setText(text);
         t.setTextSize(sp);
         t.setTextColor(color);
+        t.setTypeface(font(bold));
         t.setFontFeatureSettings("tnum");
-        if (bold) {
-            t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        }
+        t.setIncludeFontPadding(false);
         t.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
         t.setTextDirection(View.TEXT_DIRECTION_RTL);
-        t.setLineSpacing(dp(2), 1f);
+        t.setLineSpacing(dp(2), 1.05f);
         return t;
     }
 
@@ -248,7 +268,7 @@ final class Ui {
         TextView t = tv(c, text, sp, fg, true);
         t.setGravity(Gravity.CENTER);
         t.setBackground(ripple(bg, 12, 0, 0));
-        t.setPadding(dp(12), dp(6), dp(12), dp(6));
+        t.setPadding(dp(12), dp(7), dp(12), dp(7));
         t.setClickable(true);
         return t;
     }
@@ -282,11 +302,12 @@ final class Ui {
         inner.setPadding(dp(14), dp(12), dp(14), dp(12));
 
         LinearLayout head = row(c);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(tv(c, Db.name(o.shop) + " • " + o.invoice, 14f, shopColor(o.shop), true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(tv(c, eg(o.total), 14.5f, INK, true));
         inner.addView(head);
-        inner.addView(gap(c, 4));
+        inner.addView(gap(c, 5));
 
         StringBuilder sub = new StringBuilder();
         if (withDate) {
@@ -378,6 +399,103 @@ final class Ui {
         return v;
     }
 
+    /** Creates a clean modal bottom sheet dialog with handle bar and slide-up entrance. */
+    static Dialog sheet(Activity a, final View content, boolean adjustResize) {
+        Dialog d = new Dialog(a, light
+                ? android.R.style.Theme_Material_Light_Dialog_NoActionBar
+                : android.R.style.Theme_Material_Dialog_NoActionBar);
+        LinearLayout wrap = column(a);
+        wrap.setBackground(topRounded(CARD, 24));
+        wrap.setPadding(dp(16), dp(10), dp(16), dp(18));
+
+        View handle = new View(a);
+        handle.setBackground(box(LINE, 99, 0, 0));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(42), dp(4));
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        hp.bottomMargin = dp(12);
+        wrap.addView(handle, hp);
+        wrap.addView(content);
+
+        d.setContentView(wrap);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setDimAmount(light ? 0.35f : 0.6f);
+            w.setWindowAnimations(android.R.style.Animation_InputMethod);
+            if (adjustResize) {
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            }
+        }
+        return d;
+    }
+
+    /** Smoothly counts a money label up from its previous value. */
+    static void animateMoney(final TextView tv, double from, double to) {
+        if (Math.abs(to - from) < 0.01) {
+            tv.setText(eg(to));
+            return;
+        }
+        ValueAnimator anim = ValueAnimator.ofFloat((float) from, (float) to);
+        anim.setDuration(420L);
+        anim.setInterpolator(new DecelerateInterpolator(2f));
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                float v = (Float) a.getAnimatedValue();
+                tv.setText(eg(v));
+            }
+        });
+        anim.start();
+    }
+
+    /** Smoothly animates a horizontal progress bar segment's weight. */
+    static void animateBar(final View fill, final View empty, float from, float to) {
+        if (Math.abs(to - from) < 0.005f) {
+            applyBar(fill, empty, to);
+            return;
+        }
+        ValueAnimator anim = ValueAnimator.ofFloat(from, to);
+        anim.setDuration(480L);
+        anim.setInterpolator(new DecelerateInterpolator(2f));
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                applyBar(fill, empty, (Float) a.getAnimatedValue());
+            }
+        });
+        anim.start();
+    }
+
+    private static void applyBar(View fill, View empty, float val) {
+        float clamped = Math.max(0f, Math.min(1f, val));
+        LinearLayout.LayoutParams fp = (LinearLayout.LayoutParams) fill.getLayoutParams();
+        fp.weight = clamped;
+        fill.setLayoutParams(fp);
+        if (empty != null) {
+            LinearLayout.LayoutParams ep = (LinearLayout.LayoutParams) empty.getLayoutParams();
+            ep.weight = Math.max(0f, 1f - clamped);
+            empty.setLayoutParams(ep);
+        }
+    }
+
+    /** Subtle scale pulse when a card or pill updates. */
+    static void pulse(View v) {
+        v.setScaleX(0.95f);
+        v.setScaleY(0.95f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(220L)
+                .setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /** Gentle entrance animation for newly drawn cards. */
+    static void slideIn(View v, int delayMs) {
+        v.setAlpha(0f);
+        v.setTranslationY(dp(10));
+        v.animate().alpha(1f).translationY(0f).setStartDelay(delayMs).setDuration(240L)
+                .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+    }
+
     /** Tiny Canvas-drawn stroke icon so the app stays sharp and library-free. */
     static View icon(Context c, final String kind, final int color, final int sizeDp) {
         final int px = dp(sizeDp);
@@ -463,6 +581,35 @@ final class Ui {
                     p.moveTo(5f * s, 12f * s);
                     p.lineTo(19f * s, 12f * s);
                     canvas.drawPath(p, paint);
+                } else if ("close".equals(kind)) {
+                    p.moveTo(6f * s, 6f * s);
+                    p.lineTo(18f * s, 18f * s);
+                    p.moveTo(18f * s, 6f * s);
+                    p.lineTo(6f * s, 18f * s);
+                    canvas.drawPath(p, paint);
+                } else if ("expand".equals(kind)) {
+                    p.moveTo(14f * s, 4f * s);
+                    p.lineTo(20f * s, 4f * s);
+                    p.lineTo(20f * s, 10f * s);
+                    p.moveTo(10f * s, 20f * s);
+                    p.lineTo(4f * s, 20f * s);
+                    p.lineTo(4f * s, 14f * s);
+                    p.moveTo(20f * s, 4f * s);
+                    p.lineTo(13.5f * s, 10.5f * s);
+                    p.moveTo(4f * s, 20f * s);
+                    p.lineTo(10.5f * s, 13.5f * s);
+                    canvas.drawPath(p, paint);
+                } else if ("list".equals(kind)) {
+                    p.moveTo(8f * s, 6f * s);
+                    p.lineTo(20f * s, 6f * s);
+                    p.moveTo(8f * s, 12f * s);
+                    p.lineTo(20f * s, 12f * s);
+                    p.moveTo(8f * s, 18f * s);
+                    p.lineTo(20f * s, 18f * s);
+                    canvas.drawPath(p, paint);
+                    canvas.drawCircle(4.5f * s, 6f * s, 0.8f * s, paint);
+                    canvas.drawCircle(4.5f * s, 12f * s, 0.8f * s, paint);
+                    canvas.drawCircle(4.5f * s, 18f * s, 0.8f * s, paint);
                 }
             }
 
@@ -477,77 +624,13 @@ final class Ui {
             }
 
             @Override
+            @SuppressWarnings("deprecation")
             public int getOpacity() {
                 return PixelFormat.TRANSLUCENT;
             }
         });
         v.setLayoutParams(new LinearLayout.LayoutParams(px, px));
         return v;
-    }
-
-    /** Each restaurant has its own short beep inside the app, quiet and on the notification channel. */
-    static void playSound(Context c, int shop) {
-        stopSounds();
-        try {
-            if (!"system".equals(Prefs.tone(c, shop))) {
-                tone = new MediaPlayer();
-                tone.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build());
-                AssetFileDescriptor afd = c.getResources()
-                        .openRawResourceFd(shop == Db.SHOP_Z ? R.raw.thebun : R.raw.benino);
-                tone.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
-                afd.close();
-                tone.setVolume(0.8f, 0.8f);
-                tone.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                    @Override
-                    public void onCompletion(MediaPlayer mp) {
-                        try {
-                            mp.release();
-                        } catch (Throwable ignored) {
-                            // Already gone.
-                        }
-                        if (tone == mp) {
-                            tone = null;
-                        }
-                    }
-                });
-                tone.prepare();
-                tone.start();
-                return;
-            }
-            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-            if (uri == null) {
-                return;
-            }
-            playing = RingtoneManager.getRingtone(c.getApplicationContext(), uri);
-            if (playing != null) {
-                playing.play();
-            }
-        } catch (Throwable ignored) {
-            // A silent phone stays silent; nothing to do.
-        }
-    }
-
-    private static void stopSounds() {
-        try {
-            if (tone != null) {
-                tone.stop();
-                tone.release();
-            }
-        } catch (Throwable ignored) {
-            // Not playing.
-        }
-        tone = null;
-        try {
-            if (playing != null) {
-                playing.stop();
-            }
-        } catch (Throwable ignored) {
-            // Not playing.
-        }
-        playing = null;
     }
 
     /** A message that leaves on its own, with one action that undoes what just happened. */

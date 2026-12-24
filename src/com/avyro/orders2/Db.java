@@ -712,6 +712,14 @@ final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    Closing lastClosing() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + CLOSING_COLS + " FROM closings ORDER BY at DESC LIMIT 1", null);
+        Closing k = c.moveToFirst() ? closing(c) : null;
+        c.close();
+        return k;
+    }
+
     // ---- calendar ----
 
     /** day -> {orders, closedShift} for the month that starts with prefix «yyyy-MM». */

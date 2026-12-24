@@ -2,22 +2,32 @@ package com.avyro.orders2;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.view.View;
 import android.os.Bundle;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.List;
 
-/** One day's record: every order, and every closing that was saved that day. */
+/** One day's record: every order, fast filter chips, and every closing saved that day. */
 public class DayActivity extends Activity {
+
+    private static final int F_ALL = 0;
+    private static final int F_BENINO = 1;
+    private static final int F_BUN = 2;
+    private static final int F_CASH = 3;
+    private static final int F_VISA = 4;
 
     private Db db;
     private LinearLayout root;
     private FrameLayout shell;
     private String day;
+    private int filter = F_ALL;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -31,6 +41,7 @@ public class DayActivity extends Activity {
         shell = new FrameLayout(this);
         shell.setBackgroundColor(Ui.BG);
         ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
         root = Ui.column(this);
         root.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(26));
         scroll.addView(root);
@@ -41,25 +52,49 @@ public class DayActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.styleActivity(this);
+        shell.setBackgroundColor(Ui.BG);
         draw();
     }
 
     private void draw() {
         root.removeAllViews();
         root.addView(Ui.tv(this, Shift.label(day), 21f, Ui.INK, true));
-        root.addView(Ui.gap(this, 14));
+        root.addView(Ui.gap(this, 12));
 
-        Db.Totals all = db.totalsOfDay(day);
+        List<Db.Order> allOrders = db.ordersOfDay(day);
+        List<Db.Order> shown = applyFilter(allOrders);
+
+        Db.Totals totals = new Db.Totals();
+        for (Db.Order o : shown) {
+            totals.add(o);
+        }
+        totals.finish();
+
         LinearLayout sum = Ui.card(this);
         LinearLayout head = Ui.row(this);
-        head.addView(Ui.tv(this, "إجمالي اليوم", 12f, Ui.MUTED, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(Ui.tv(this, all.n + " أوردر", 12f, Ui.MUTED, true));
+        String title = filter == F_ALL ? "إجمالي اليوم" : "إجمالي الفلتر • " + filterLabel(filter);
+        head.addView(Ui.tv(this, title, 12f, Ui.MUTED, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(Ui.tv(this, totals.n + " أوردر", 12f, Ui.MUTED, true));
         sum.addView(head);
-        sum.addView(Ui.tv(this, Ui.eg(all.net), 22f, Ui.GREEN, true));
-        sum.addView(Ui.line(this, "المبيعات", Ui.eg(all.sales), Ui.INK, false));
-        sum.addView(Ui.line(this, "التوصيل", Ui.eg(all.fee), Ui.DANGER, false));
-        sum.addView(Ui.line(this, "فيزا", Ui.eg(all.visa), Ui.VISA, false));
-        sum.addView(Ui.line(this, "كاش", Ui.eg(all.cash), Ui.CASH, true));
+        sum.addView(Ui.tv(this, Ui.eg(totals.net), 22f, Ui.GREEN, true));
+        sum.addView(Ui.gap(this, 6));
+        LinearLayout r1 = Ui.row(this);
+        r1.addView(Ui.tile(this, "كاش", Ui.money(totals.cash), Ui.CASH),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r1.addView(Ui.hgap(this, 6));
+        r1.addView(Ui.tile(this, "فيزا", Ui.money(totals.visa), Ui.VISA),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sum.addView(r1);
+        sum.addView(Ui.gap(this, 6));
+        LinearLayout r2 = Ui.row(this);
+        r2.addView(Ui.tile(this, "المبيعات", Ui.money(totals.sales), Ui.INK),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r2.addView(Ui.hgap(this, 6));
+        r2.addView(Ui.tile(this, "التوصيل", Ui.money(totals.fee), Ui.GREEN),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sum.addView(r2);
         root.addView(sum);
 
         List<Db.Closing> closings = db.closingsOfDay(day);
@@ -70,8 +105,8 @@ public class DayActivity extends Activity {
                 LinearLayout card = Ui.card(this);
                 card.setBackground(Ui.box(Ui.GREEN_SOFT, 18, 0, 0));
                 card.addView(Ui.tv(this, k.label.length() > 0 ? k.label
-                        : "تقفيلة الساعة " + Shift.time(k.at), 14f, Ui.GREEN, true));
-                card.addView(Ui.tv(this, k.n + " أوردر • المطلوب للمطعم " + Ui.eg(k.net), 12f, Ui.GREEN, false));
+                        : "تقفيلة الساعة " + Shift.time(k.at), 13.5f, Ui.GREEN, true));
+                card.addView(Ui.tv(this, k.n + " أوردر • المستحق للمطاعم " + Ui.eg(k.net), 12f, Ui.GREEN, false));
                 root.addView(card);
                 if (i + 1 < closings.size()) {
                     root.addView(Ui.gap(this, 8));
@@ -79,15 +114,25 @@ public class DayActivity extends Activity {
             }
         }
 
+        if (!allOrders.isEmpty()) {
+            root.addView(Ui.gap(this, 12));
+            root.addView(filterBar());
+        }
+
         root.addView(Ui.gap(this, 12));
-        List<Db.Order> orders = db.ordersOfDay(day);
-        if (orders.isEmpty()) {
+        if (allOrders.isEmpty()) {
             LinearLayout card = Ui.card(this);
             card.addView(Ui.tv(this, "مفيش أوردرات في اليوم ده", 13f, Ui.MUTED, false));
             root.addView(card);
             return;
         }
-        Ui.groupedOrders(this, root, orders, false, new Ui.OrderRow() {
+        if (shown.isEmpty()) {
+            LinearLayout card = Ui.card(this);
+            card.addView(Ui.tv(this, "مفيش أوردرات مطابقة للفلتر ده", 13f, Ui.MUTED, false));
+            root.addView(card);
+            return;
+        }
+        Ui.groupedOrders(this, root, shown, false, new Ui.OrderRow() {
             @Override
             public void bind(LinearLayout card, final Db.Order o) {
                 card.setOnClickListener(new View.OnClickListener() {
@@ -107,6 +152,69 @@ public class DayActivity extends Activity {
                 });
             }
         });
+    }
+
+    private View filterBar() {
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = Ui.row(this);
+        int[] ids = {F_ALL, F_BENINO, F_BUN, F_CASH, F_VISA};
+        for (int i = 0; i < ids.length; i++) {
+            final int id = ids[i];
+            boolean on = filter == id;
+            int bg = on ? filterColor(id) : Ui.CARD;
+            int fg = on ? Ui.ON_ACCENT : Ui.INK;
+            TextView chip = Ui.pill(this, filterLabel(id), bg, fg, 12f);
+            if (!on) {
+                chip.setBackground(Ui.ripple(Ui.CARD, 12, Ui.LINE, 1));
+            }
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (filter != id) {
+                        filter = id;
+                        draw();
+                    }
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) {
+                lp.setMargins(0, 0, Ui.dp(6), 0);
+            }
+            row.addView(chip, lp);
+        }
+        hsv.addView(row);
+        return hsv;
+    }
+
+    private String filterLabel(int f) {
+        if (f == F_BENINO) return Db.name(Db.SHOP_B);
+        if (f == F_BUN) return Db.name(Db.SHOP_Z);
+        if (f == F_CASH) return "كاش";
+        if (f == F_VISA) return "فيزا";
+        return "الكل";
+    }
+
+    private int filterColor(int f) {
+        if (f == F_BUN) return Ui.PURPLE;
+        if (f == F_CASH) return Ui.CASH;
+        if (f == F_VISA) return Ui.VISA;
+        return Ui.GREEN;
+    }
+
+    private List<Db.Order> applyFilter(List<Db.Order> src) {
+        if (filter == F_ALL) {
+            return src;
+        }
+        List<Db.Order> out = new ArrayList<>();
+        for (Db.Order o : src) {
+            if (filter == F_BENINO && o.shop == Db.SHOP_B) out.add(o);
+            else if (filter == F_BUN && o.shop == Db.SHOP_Z) out.add(o);
+            else if (filter == F_CASH && !o.visa) out.add(o);
+            else if (filter == F_VISA && o.visa) out.add(o);
+        }
+        return out;
     }
 
     /** A wrong order can go: he is the one who knows it is wrong. */
