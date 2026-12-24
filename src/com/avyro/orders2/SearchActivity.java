@@ -23,6 +23,7 @@ public class SearchActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.styleActivity(this);
         db = Db.get(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);

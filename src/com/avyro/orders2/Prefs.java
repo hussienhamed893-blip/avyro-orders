@@ -75,4 +75,13 @@ final class Prefs {
     static void setShop(Context c, int shop) {
         p(c).edit().putInt("shop", shop).apply();
     }
+
+    /** "dark" = Obsidian Calm (default), "light" = Daylight high-contrast. */
+    static String theme(Context c) {
+        return p(c).getString("theme", "dark");
+    }
+
+    static void setTheme(Context c, String mode) {
+        p(c).edit().putString("theme", "light".equals(mode) ? "light" : "dark").apply();
+    }
 }

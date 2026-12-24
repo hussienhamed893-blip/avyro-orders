@@ -63,6 +63,7 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.styleActivity(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
         LinearLayout root = Ui.column(this);
@@ -73,6 +74,37 @@ public class SettingsActivity extends Activity {
         root.addView(Ui.tv(this, "الإعدادات", 22f, Ui.INK, true));
         root.addView(Ui.gap(this, 14));
 
+        LinearLayout themeCard = Ui.card(this);
+        themeCard.addView(Ui.tv(this, "المظهر", 12f, Ui.MUTED, true));
+        themeCard.addView(Ui.gap(this, 8));
+        LinearLayout themeRow = Ui.row(this);
+        String[] themeLabels = {"ليل هادي", "نهاري (تحت الشمس)"};
+        String[] themeValues = {"dark", "light"};
+        for (int i = 0; i < themeLabels.length; i++) {
+            final String mode = themeValues[i];
+            boolean on = Prefs.theme(this).equals(mode);
+            TextView chip = Ui.pill(this, themeLabels[i], on ? Ui.GREEN : Ui.PANEL,
+                    on ? Ui.ON_ACCENT : Ui.INK, 12.5f);
+            chip.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (!Prefs.theme(SettingsActivity.this).equals(mode)) {
+                        Prefs.setTheme(SettingsActivity.this, mode);
+                        Ui.applyTheme(SettingsActivity.this);
+                        recreate();
+                    }
+                }
+            });
+            themeRow.addView(chip, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (i == 0) {
+                themeRow.addView(Ui.hgap(this, 8));
+            }
+        }
+        themeCard.addView(themeRow);
+        root.addView(themeCard);
+
+        root.addView(Ui.gap(this, 12));
         LinearLayout targetCard = Ui.card(this);
         targetCard.addView(Ui.tv(this, "تحدي الشفت (عدد الأوردرات)", 12f, Ui.MUTED, true));
         target = new EditText(this);

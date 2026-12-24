@@ -1,58 +1,70 @@
 package com.avyro.orders2;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
-import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.text.DecimalFormat;
-import java.util.List;
 import java.text.DecimalFormatSymbols;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * One palette, one corner radius, one way to make a row. The screen is dark; the two restaurant
- * colours stay bright enough to read on it in daylight. Screen density is resolved once from the
- * application context, so sizes never depend on a Context being passed around.
+ * Shared design system: two harmonious themes (Obsidian Calm dark default and Daylight high-contrast),
+ * crisp corner radii, ripple feedback, tabular numerals, and lightweight vector-drawn icons.
  */
 final class Ui {
 
-    static final int BG = 0xFF0B0D12;
-    static final int CARD = 0xFF151A22;
-    static final int PANEL = 0xFF1B2130;
-    static final int FIELD = 0xFF1B2130;
-    static final int INK = 0xFFF2F4F7;
-    static final int MUTED = 0xFF9AA3AF;
-    static final int LINE = 0xFF232A35;
-    static final int GREEN = 0xFF34D399;
-    static final int PURPLE = 0xFFA78BFA;
-    static final int GREEN_SOFT = 0xFF102A21;
-    static final int DANGER = 0xFFF87171;
-    static final int DANGER_SOFT = 0xFF2B1618;
-    static final int WARN = 0xFFFBBF24;
-    static final int WARN_SOFT = 0xFF2A2113;
-    static final int INFO = 0xFF60A5FA;
-    /** Visa only: a colour nothing else in the app uses. */
-    static final int VISA = 0xFF22D3EE;
-    static final int VISA_SOFT = 0xFF0E2E36;
-    /** Cash only, the counterpart of VISA. */
-    static final int CASH = 0xFFFB923C;
-    static final int CASH_SOFT = 0xFF2A1A0E;
-    /** Text drawn on top of a bright accent fill. */
-    static final int ON_ACCENT = 0xFF08130E;
+    static int BG = 0xFF0E1217;
+    static int CARD = 0xFF161C24;
+    static int PANEL = 0xFF1D2530;
+    static int FIELD = 0xFF1D2530;
+    static int INK = 0xFFEEF2F6;
+    static int MUTED = 0xFF94A3B8;
+    static int LINE = 0xFF26303D;
+    static int GREEN = 0xFF56B89A;
+    static int GREEN_SOFT = 0xFF162B28;
+    static int PURPLE = 0xFF9E8CFA;
+    static int PURPLE_SOFT = 0xFF211E36;
+    static int DANGER = 0xFFE07A7A;
+    static int DANGER_SOFT = 0xFF2D1C20;
+    static int WARN = 0xFFE5BD67;
+    static int WARN_SOFT = 0xFF2B2418;
+    static int INFO = 0xFF79A8E8;
+    static int VISA = 0xFF5CC8E0;
+    static int VISA_SOFT = 0xFF142B35;
+    static int CASH = 0xFFE8A86B;
+    static int CASH_SOFT = 0xFF2C221A;
+    static int ON_ACCENT = 0xFF071712;
+    static int RIPPLE = 0x26FFFFFF;
 
+    private static boolean light;
     private static float density = 3f;
     private static Ringtone playing;
     private static MediaPlayer tone;
@@ -60,9 +72,90 @@ final class Ui {
     private Ui() {
     }
 
-    /** Called once, from the Application, before any screen is built. */
+    /** Called once from Application and whenever the user switches theme. */
     static void init(Context c) {
         density = c.getResources().getDisplayMetrics().density;
+        applyTheme(c);
+    }
+
+    static void applyTheme(Context c) {
+        light = "light".equals(Prefs.theme(c));
+        if (light) {
+            BG = 0xFFF4F6F8;
+            CARD = 0xFFFFFFFF;
+            PANEL = 0xFFEDF1F5;
+            FIELD = 0xFFEDF1F5;
+            INK = 0xFF13202C;
+            MUTED = 0xFF5D6C7C;
+            LINE = 0xFFDCE3EB;
+            GREEN = 0xFF0F766E;
+            GREEN_SOFT = 0xFFE3F2F0;
+            PURPLE = 0xFF6D48D7;
+            PURPLE_SOFT = 0xFFEEE9FC;
+            DANGER = 0xFFB91C1C;
+            DANGER_SOFT = 0xFFFBE7E7;
+            WARN = 0xFF9A6700;
+            WARN_SOFT = 0xFFFAF1DC;
+            INFO = 0xFF1D4ED8;
+            VISA = 0xFF0369A1;
+            VISA_SOFT = 0xFFE2F1FA;
+            CASH = 0xFFB45309;
+            CASH_SOFT = 0xFFFBEEE0;
+            ON_ACCENT = 0xFFFFFFFF;
+            RIPPLE = 0x1A000000;
+        } else {
+            BG = 0xFF0E1217;
+            CARD = 0xFF161C24;
+            PANEL = 0xFF1D2530;
+            FIELD = 0xFF1D2530;
+            INK = 0xFFEEF2F6;
+            MUTED = 0xFF94A3B8;
+            LINE = 0xFF26303D;
+            GREEN = 0xFF56B89A;
+            GREEN_SOFT = 0xFF162B28;
+            PURPLE = 0xFF9E8CFA;
+            PURPLE_SOFT = 0xFF211E36;
+            DANGER = 0xFFE07A7A;
+            DANGER_SOFT = 0xFF2D1C20;
+            WARN = 0xFFE5BD67;
+            WARN_SOFT = 0xFF2B2418;
+            INFO = 0xFF79A8E8;
+            VISA = 0xFF5CC8E0;
+            VISA_SOFT = 0xFF142B35;
+            CASH = 0xFFE8A86B;
+            CASH_SOFT = 0xFF2C221A;
+            ON_ACCENT = 0xFF071712;
+            RIPPLE = 0x22FFFFFF;
+        }
+    }
+
+    static boolean isLight() {
+        return light;
+    }
+
+    /** Keeps window background, status bar, and navigation bar aligned with the active theme. */
+    @SuppressWarnings("deprecation")
+    static void styleActivity(Activity a) {
+        applyTheme(a);
+        Window w = a.getWindow();
+        if (w == null) {
+            return;
+        }
+        w.setStatusBarColor(BG);
+        w.setNavigationBarColor(CARD);
+        w.getDecorView().setBackgroundColor(BG);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(light ? mask : 0, mask);
+            }
+        } else {
+            int flags = w.getDecorView().getSystemUiVisibility();
+            int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            w.getDecorView().setSystemUiVisibility(light ? (flags | mask) : (flags & ~mask));
+        }
     }
 
     static int dp(float v) {
@@ -72,6 +165,10 @@ final class Ui {
     /** Benino and The Bun each have one colour, used everywhere they appear. */
     static int shopColor(int shop) {
         return shop == Db.SHOP_Z ? PURPLE : GREEN;
+    }
+
+    static int shopSoft(int shop) {
+        return shop == Db.SHOP_Z ? PURPLE_SOFT : GREEN_SOFT;
     }
 
     static GradientDrawable box(int fill, float radius, int stroke, float w) {
@@ -85,11 +182,18 @@ final class Ui {
         return d;
     }
 
+    static Drawable ripple(int fill, float radius, int stroke, float w) {
+        GradientDrawable content = box(fill, radius, stroke, w);
+        GradientDrawable mask = box(0xFFFFFFFF, radius, 0, 0);
+        return new RippleDrawable(ColorStateList.valueOf(RIPPLE), content, mask);
+    }
+
     static TextView tv(Context c, String text, float sp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(text);
         t.setTextSize(sp);
         t.setTextColor(color);
+        t.setFontFeatureSettings("tnum");
         if (bold) {
             t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         }
@@ -115,15 +219,26 @@ final class Ui {
 
     static LinearLayout card(Context c) {
         LinearLayout l = column(c);
-        l.setBackground(box(CARD, 18, LINE, 1));
+        l.setBackground(box(CARD, 20, LINE, 1));
         l.setPadding(dp(16), dp(14), dp(16), dp(14));
         return l;
+    }
+
+    static LinearLayout tile(Context c, String label, String value, int valueColor) {
+        LinearLayout t = row(c);
+        t.setBackground(box(PANEL, 12, 0, 0));
+        t.setPadding(dp(10), dp(8), dp(10), dp(8));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.addView(tv(c, label, 12f, MUTED, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        t.addView(tv(c, value, 12.5f, valueColor, true));
+        return t;
     }
 
     static TextView button(Context c, String text, int bg, int fg, float sp) {
         TextView t = tv(c, text, sp, fg, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(box(bg, 14, 0, 0));
+        t.setBackground(ripple(bg, 14, 0, 0));
         t.setPadding(dp(14), dp(12), dp(14), dp(12));
         t.setClickable(true);
         return t;
@@ -132,7 +247,7 @@ final class Ui {
     static TextView pill(Context c, String text, int bg, int fg, float sp) {
         TextView t = tv(c, text, sp, fg, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(box(bg, 12, 0, 0));
+        t.setBackground(ripple(bg, 12, 0, 0));
         t.setPadding(dp(12), dp(6), dp(12), dp(6));
         t.setClickable(true);
         return t;
@@ -155,12 +270,24 @@ final class Ui {
 
     /** One saved order, drawn the same way on every screen that lists orders. */
     static LinearLayout orderCard(Context c, Db.Order o, boolean withDate) {
-        LinearLayout card = card(c);
+        LinearLayout wrap = row(c);
+        wrap.setBackground(ripple(CARD, 18, LINE, 1));
+        wrap.setClipToOutline(true);
+
+        View stripe = new View(c);
+        stripe.setBackgroundColor(shopColor(o.shop));
+        wrap.addView(stripe, new LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout inner = column(c);
+        inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
         LinearLayout head = row(c);
         head.addView(tv(c, Db.name(o.shop) + " • " + o.invoice, 14f, shopColor(o.shop), true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(tv(c, eg(o.total), 14f, INK, true));
-        card.addView(head);
+        head.addView(tv(c, eg(o.total), 14.5f, INK, true));
+        inner.addView(head);
+        inner.addView(gap(c, 4));
+
         StringBuilder sub = new StringBuilder();
         if (withDate) {
             sub.append(Shift.label(o.day)).append(" • ");
@@ -171,21 +298,17 @@ final class Ui {
         }
         sub.append(" • توصيل ").append(eg(o.fee));
         LinearLayout bottom = row(c);
-        bottom.addView(tv(c, sub.toString(), 11f, MUTED, false),
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.addView(tv(c, sub.toString(), 11.5f, MUTED, false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (o.visa) {
-            TextView badge = tv(c, "فيزا", 13f, VISA, true);
-            badge.setBackground(box(VISA_SOFT, 8, 0, 0));
-            badge.setPadding(dp(10), dp(3), dp(10), dp(3));
-            bottom.addView(badge);
-        } else {
-            TextView cash = tv(c, "كاش", 12f, CASH, true);
-            cash.setBackground(box(CASH_SOFT, 8, 0, 0));
-            cash.setPadding(dp(10), dp(3), dp(10), dp(3));
-            bottom.addView(cash);
-        }
-        card.addView(bottom);
-        return card;
+        TextView badge = tv(c, o.visa ? "فيزا" : "كاش", 11.5f, o.visa ? VISA : CASH, true);
+        badge.setBackground(box(o.visa ? VISA_SOFT : CASH_SOFT, 8, 0, 0));
+        badge.setPadding(dp(10), dp(3), dp(10), dp(3));
+        bottom.addView(badge);
+        inner.addView(bottom);
+
+        wrap.addView(inner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return wrap;
     }
 
     /** Lets each screen attach its own taps to a card without repeating the list code. */
@@ -224,12 +347,13 @@ final class Ui {
 
     private static LinearLayout groupHeader(Context c, int shop, int count) {
         LinearLayout head = row(c);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         View dot = new View(c);
         dot.setBackground(box(shopColor(shop), 6, 0, 0));
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(10), dp(10));
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(9), dp(9));
         dotParams.setMargins(0, 0, dp(8), 0);
         head.addView(dot, dotParams);
-        head.addView(tv(c, Db.name(shop), 15f, shopColor(shop), true),
+        head.addView(tv(c, Db.name(shop), 14.5f, shopColor(shop), true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(tv(c, count + " أوردر", 12f, MUTED, false));
         return head;
@@ -251,6 +375,113 @@ final class Ui {
         View v = new View(c);
         v.setBackgroundColor(LINE);
         v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        return v;
+    }
+
+    /** Tiny Canvas-drawn stroke icon so the app stays sharp and library-free. */
+    static View icon(Context c, final String kind, final int color, final int sizeDp) {
+        final int px = dp(sizeDp);
+        View v = new View(c);
+        v.setBackground(new Drawable() {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+            }
+
+            @Override
+            public void draw(Canvas canvas) {
+                int w = getBounds().width();
+                int h = getBounds().height();
+                float s = Math.min(w, h) / 24f;
+                paint.setColor(color);
+                paint.setStrokeWidth(Math.max(1.5f, 1.9f * s));
+                Path p = new Path();
+                if ("home".equals(kind)) {
+                    p.moveTo(3.5f * s, 10.5f * s);
+                    p.lineTo(12f * s, 3.5f * s);
+                    p.lineTo(20.5f * s, 10.5f * s);
+                    p.moveTo(6f * s, 9.5f * s);
+                    p.lineTo(6f * s, 20f * s);
+                    p.lineTo(18f * s, 20f * s);
+                    p.lineTo(18f * s, 9.5f * s);
+                    canvas.drawPath(p, paint);
+                } else if ("calendar".equals(kind)) {
+                    canvas.drawRoundRect(new RectF(3.5f * s, 5f * s, 20.5f * s, 20.5f * s),
+                            3f * s, 3f * s, paint);
+                    p.moveTo(8f * s, 2.8f * s);
+                    p.lineTo(8f * s, 6.8f * s);
+                    p.moveTo(16f * s, 2.8f * s);
+                    p.lineTo(16f * s, 6.8f * s);
+                    p.moveTo(3.5f * s, 10.2f * s);
+                    p.lineTo(20.5f * s, 10.2f * s);
+                    canvas.drawPath(p, paint);
+                } else if ("search".equals(kind)) {
+                    canvas.drawCircle(11f * s, 11f * s, 6.8f * s, paint);
+                    p.moveTo(16f * s, 16f * s);
+                    p.lineTo(20.5f * s, 20.5f * s);
+                    canvas.drawPath(p, paint);
+                } else if ("review".equals(kind)) {
+                    p.moveTo(9f * s, 11.5f * s);
+                    p.lineTo(11.5f * s, 14f * s);
+                    p.lineTo(19f * s, 6.5f * s);
+                    canvas.drawPath(p, paint);
+                    Path box = new Path();
+                    box.moveTo(20f * s, 12f * s);
+                    box.lineTo(20f * s, 19f * s);
+                    box.lineTo(4f * s, 19f * s);
+                    box.lineTo(4f * s, 5f * s);
+                    box.lineTo(14f * s, 5f * s);
+                    canvas.drawPath(box, paint);
+                } else if ("stats".equals(kind)) {
+                    p.moveTo(3f * s, 20f * s);
+                    p.lineTo(21f * s, 20f * s);
+                    p.moveTo(6.5f * s, 20f * s);
+                    p.lineTo(6.5f * s, 12f * s);
+                    p.moveTo(12f * s, 20f * s);
+                    p.lineTo(12f * s, 6f * s);
+                    p.moveTo(17.5f * s, 20f * s);
+                    p.lineTo(17.5f * s, 10f * s);
+                    canvas.drawPath(p, paint);
+                } else if ("settings".equals(kind)) {
+                    canvas.drawCircle(12f * s, 12f * s, 3.2f * s, paint);
+                    canvas.drawCircle(12f * s, 12f * s, 6.8f * s, paint);
+                    for (int i = 0; i < 8; i++) {
+                        double a = i * Math.PI / 4.0;
+                        float x1 = (float) (12f + Math.cos(a) * 6.8f) * s;
+                        float y1 = (float) (12f + Math.sin(a) * 6.8f) * s;
+                        float x2 = (float) (12f + Math.cos(a) * 9.5f) * s;
+                        float y2 = (float) (12f + Math.sin(a) * 9.5f) * s;
+                        canvas.drawLine(x1, y1, x2, y2, paint);
+                    }
+                } else if ("plus".equals(kind)) {
+                    paint.setStrokeWidth(Math.max(2f, 2.4f * s));
+                    p.moveTo(12f * s, 5f * s);
+                    p.lineTo(12f * s, 19f * s);
+                    p.moveTo(5f * s, 12f * s);
+                    p.lineTo(19f * s, 12f * s);
+                    canvas.drawPath(p, paint);
+                }
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+                paint.setAlpha(alpha);
+            }
+
+            @Override
+            public void setColorFilter(ColorFilter colorFilter) {
+                paint.setColorFilter(colorFilter);
+            }
+
+            @Override
+            public int getOpacity() {
+                return PixelFormat.TRANSLUCENT;
+            }
+        });
+        v.setLayoutParams(new LinearLayout.LayoutParams(px, px));
         return v;
     }
 
@@ -333,6 +564,7 @@ final class Ui {
         bar.setTag("snack");
         bar.setBackground(box(PANEL, 14, LINE, 1));
         bar.setPadding(dp(14), dp(12), dp(14), dp(12));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(tv(c, text, 13f, INK, false), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView act = tv(c, action, 13f, GREEN, true);
@@ -395,7 +627,10 @@ final class Ui {
     }
 
     static AlertDialog.Builder dialog(Context c, String title) {
-        AlertDialog.Builder b = new AlertDialog.Builder(c);
+        int style = light
+                ? android.R.style.Theme_Material_Light_Dialog_Alert
+                : android.R.style.Theme_Material_Dialog_Alert;
+        AlertDialog.Builder b = new AlertDialog.Builder(c, style);
         b.setTitle(title);
         return b;
     }

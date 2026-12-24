@@ -23,6 +23,7 @@ public class CalendarActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.styleActivity(this);
         db = Db.get(this);
         int[] ym = Shift.now();
         year = ym[0];

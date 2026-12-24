@@ -39,6 +39,7 @@ public class FormActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.styleActivity(this);
         db = Db.get(this);
         shop = Prefs.shop(this);
         zone = -1;
@@ -194,8 +195,8 @@ public class FormActivity extends Activity {
     }
 
     private void drawShop() {
-        paint(shopB, shop == Db.SHOP_B);
-        paint(shopZ, shop == Db.SHOP_Z);
+        paintShop(shopB, shop == Db.SHOP_B, Db.SHOP_B);
+        paintShop(shopZ, shop == Db.SHOP_Z, Db.SHOP_Z);
         shopB.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -233,20 +234,20 @@ public class FormActivity extends Activity {
 
     private void paintPay(TextView t, boolean on, int colour) {
         if (on) {
-            t.setBackground(Ui.box(colour, 14, 0, 0));
+            t.setBackground(Ui.ripple(colour, 14, 0, 0));
             t.setTextColor(Ui.ON_ACCENT);
         } else {
-            t.setBackground(Ui.box(Ui.CARD, 14, Ui.LINE, 1));
+            t.setBackground(Ui.ripple(Ui.CARD, 14, Ui.LINE, 1));
             t.setTextColor(Ui.INK);
         }
     }
 
-    private void paint(TextView t, boolean on) {
+    private void paintShop(TextView t, boolean on, int which) {
         if (on) {
-            t.setBackground(Ui.box(Ui.GREEN, 14, 0, 0));
+            t.setBackground(Ui.ripple(Ui.shopColor(which), 14, 0, 0));
             t.setTextColor(Ui.ON_ACCENT);
         } else {
-            t.setBackground(Ui.box(Ui.CARD, 14, Ui.LINE, 1));
+            t.setBackground(Ui.ripple(Ui.CARD, 14, Ui.LINE, 1));
             t.setTextColor(Ui.INK);
         }
     }

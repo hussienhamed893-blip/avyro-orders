@@ -21,6 +21,7 @@ public class ReviewActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.styleActivity(this);
         db = Db.get(this);
         shell = new FrameLayout(this);
         shell.setBackgroundColor(Ui.BG);

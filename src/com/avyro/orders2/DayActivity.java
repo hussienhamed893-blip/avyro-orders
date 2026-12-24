@@ -22,6 +22,7 @@ public class DayActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.styleActivity(this);
         db = Db.get(this);
         day = getIntent().getStringExtra("day");
         if (day == null) {
