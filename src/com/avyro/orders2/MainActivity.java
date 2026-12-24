@@ -148,10 +148,12 @@ public class MainActivity extends Activity {
         }
         root.addView(Ui.gap(this, 12));
         shiftBar(shift, all);
+        root.addView(Ui.gap(this, 10));
+        liveTrackCard();
         shiftBanner(shift, all);
 
         if (shift == null) {
-            root.addView(Ui.gap(this, 14));
+            root.addView(Ui.gap(this, 12));
             emptyShiftState();
             lastHeroValue = 0;
             lastGoalProgress = 0f;
@@ -181,6 +183,23 @@ public class MainActivity extends Activity {
         col.addView(Ui.tv(this, Shift.label(day) + " • محفوظ محلياً", 12f, Ui.MUTED, false));
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        FrameLayout searchBtn = new FrameLayout(this);
+        searchBtn.setBackground(Ui.ripple(Ui.CARD, 13, Ui.LINE, 1));
+        searchBtn.setClickable(true);
+        searchBtn.setContentDescription("بحث");
+        View mag = Ui.icon(this, "search", Ui.MUTED, 18);
+        FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(18));
+        mp.gravity = Gravity.CENTER;
+        searchBtn.addView(mag, mp);
+        searchBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SearchActivity.class));
+            }
+        });
+        row.addView(searchBtn, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
+        row.addView(Ui.hgap(this, 6));
+
         FrameLayout settingsBtn = new FrameLayout(this);
         settingsBtn.setBackground(Ui.ripple(Ui.CARD, 13, Ui.LINE, 1));
         settingsBtn.setClickable(true);
@@ -197,6 +216,54 @@ public class MainActivity extends Activity {
         });
         row.addView(settingsBtn, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
         root.addView(row);
+    }
+
+    /** Compact live GPS odometer, speed, and oil reminder card linking straight to TrackActivity. */
+    private void liveTrackCard() {
+        Db.TripStats st = db.tripStatsOn(Shift.today());
+        boolean on = TrackService.running;
+        double totalKm = db.totalKmAllTime();
+        double oilRem = Db.r2(Prefs.oilIntervalKm(this) - Math.max(0, totalKm - Prefs.oilStartTotalKm(this)));
+        boolean oilSoon = oilRem <= 150 && totalKm > 0;
+
+        LinearLayout card = Ui.row(this);
+        card.setBackground(Ui.ripple(Ui.CARD, 16, oilSoon ? Ui.WARN : Ui.LINE, 1));
+        card.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setClickable(true);
+
+        FrameLayout icBox = new FrameLayout(this);
+        icBox.setBackground(Ui.box(on ? Ui.GREEN_SOFT : Ui.PANEL, 10, 0, 0));
+        View ic = Ui.icon(this, "map", on ? Ui.GREEN : Ui.MUTED, 18);
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(18), Ui.dp(18));
+        ip.gravity = Gravity.CENTER;
+        icBox.addView(ic, ip);
+        card.addView(icBox, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
+        card.addView(Ui.hgap(this, 10));
+
+        LinearLayout mid = Ui.column(this);
+        String top = Geo.fmtKm(st.km) + " اليوم"
+                + (st.maxSpd > 0 ? " • قصوى " + Math.round(st.maxSpd) + " كم/س" : "");
+        mid.addView(Ui.tv(this, top, 12.5f, Ui.INK, true));
+        String sub = oilSoon
+                ? (oilRem <= 0 ? "ميعاد غيار الزيت الآن!" : "باقي " + Geo.fmtKm(oilRem) + " على الزيت")
+                : (on ? "التتبع شغال • " + Geo.fmtSpeed(TrackService.liveSpeedKmh)
+                : "اضغط لفتح الخريطة وتتبع السرعة");
+        mid.addView(Ui.tv(this, sub, 11.5f, oilSoon ? Ui.WARN : (on ? Ui.GREEN : Ui.MUTED), oilSoon));
+        card.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView pill = Ui.tv(this, on ? "لايف ●" : "الخريطة", 11.5f, on ? Ui.GREEN : Ui.INFO, true);
+        pill.setBackground(Ui.box(on ? Ui.GREEN_SOFT : Ui.PANEL, 99, 0, 0));
+        pill.setPadding(Ui.dp(9), Ui.dp(4), Ui.dp(9), Ui.dp(4));
+        card.addView(pill);
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, TrackActivity.class));
+            }
+        });
+        root.addView(card);
     }
 
     private void noticeCard(String text) {
@@ -234,16 +301,7 @@ public class MainActivity extends Activity {
         bar.addView(Ui.tv(this, label, 12.5f, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        if (shift == null) {
-            TextView open = Ui.pill(this, "ابدأ شفت", Ui.GREEN_SOFT, Ui.GREEN, 12f);
-            open.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    askOpen();
-                }
-            });
-            bar.addView(open);
-        } else {
+        if (shift != null) {
             TextView close = Ui.pill(this, "تقفيل الشفت", Ui.DANGER_SOFT, Ui.DANGER, 12f);
             close.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -252,15 +310,24 @@ public class MainActivity extends Activity {
                 }
             });
             bar.addView(close);
+        } else {
+            TextView open = Ui.pill(this, "فتح يدوي", Ui.PANEL, Ui.MUTED, 11.5f);
+            open.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    askOpen();
+                }
+            });
+            bar.addView(open);
         }
         root.addView(bar);
     }
 
-    /** Welcoming empty state when no shift is open, showing the last saved closing summary. */
+    /** Welcoming empty state without duplicating the primary + أوردر جديد button. */
     private void emptyShiftState() {
         LinearLayout card = Ui.card(this);
         card.setBackground(Ui.box(Ui.CARD, 24, Ui.LINE, 1));
-        card.setPadding(Ui.dp(20), Ui.dp(24), Ui.dp(20), Ui.dp(22));
+        card.setPadding(Ui.dp(20), Ui.dp(22), Ui.dp(20), Ui.dp(20));
         card.setGravity(Gravity.CENTER_HORIZONTAL);
 
         FrameLayout badge = new FrameLayout(this);
@@ -269,28 +336,17 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(26), Ui.dp(26));
         ip.gravity = Gravity.CENTER;
         badge.addView(ic, ip);
-        card.addView(badge, new LinearLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
+        card.addView(badge, new LinearLayout.LayoutParams(Ui.dp(54), Ui.dp(54)));
 
-        card.addView(Ui.gap(this, 14));
+        card.addView(Ui.gap(this, 12));
         TextView title = Ui.tv(this, "جاهز لشفت جديد", 19f, Ui.INK, true);
         title.setGravity(Gravity.CENTER);
         card.addView(title);
         card.addView(Ui.gap(this, 6));
-        TextView sub = Ui.tv(this, "ابدأ شفت من الزرار اللي تحت — أو اضغط «أوردر جديد» وهيفتح شفت لوحده تلقائي.",
+        TextView sub = Ui.tv(this, "أول ما تضغط «أوردر جديد» بالأسفل، التطبيق هيفتح شفت ويبدأ التتبع لوحده تلقائي.",
                 12.5f, Ui.MUTED, false);
         sub.setGravity(Gravity.CENTER);
         card.addView(sub);
-
-        card.addView(Ui.gap(this, 16));
-        TextView startBtn = Ui.button(this, "ابدأ شفت جديد", Ui.GREEN, Ui.ON_ACCENT, 14.5f);
-        startBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                askOpen();
-            }
-        });
-        card.addView(startBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(card);
         Ui.slideIn(card, 0);
 
@@ -1040,12 +1096,17 @@ public class MainActivity extends Activity {
                 saveBtn.setEnabled(false);
                 long now = System.currentTimeMillis();
                 Db.ShiftRow open = db.openShift();
+                boolean openingNewShift = open == null;
                 String day = open != null ? open.day : Shift.today();
                 boolean dup = db.looksDuplicate(shop[0], inv, day);
                 long shiftId = db.ensureShift();
                 db.addOrder(shiftId, shop[0], inv, amount, delivery, Math.max(0, zone[0] + 1),
                         visa[0], now, dup ? Db.REVIEW : Db.NEW);
                 Prefs.setShop(MainActivity.this, shop[0]);
+                if (openingNewShift && Prefs.autoTrack(MainActivity.this)
+                        && TrackService.hasLocationPermission(MainActivity.this)) {
+                    TrackService.start(MainActivity.this);
+                }
                 if (ref[0] != null) ref[0].dismiss();
                 pulseNextShop = true;
                 lastToggledShop = shop[0];
@@ -1111,16 +1172,16 @@ public class MainActivity extends Activity {
 
         LinearLayout nav = Ui.row(this);
         nav.addView(navItem("home", "اليوم", true, 0, null), navWeight());
+        nav.addView(navItem("map", "الخريطة", false, 0, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, TrackActivity.class));
+            }
+        }), navWeight());
         nav.addView(navItem("calendar", "التقويم", false, 0, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, CalendarActivity.class));
-            }
-        }), navWeight());
-        nav.addView(navItem("search", "بحث", false, 0, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, SearchActivity.class));
             }
         }), navWeight());
         nav.addView(navItem("review", "المراجعة", false, pending, new View.OnClickListener() {
@@ -1180,12 +1241,16 @@ public class MainActivity extends Activity {
     }
 
     private void askOpen() {
-        AlertDialog.Builder b = Ui.dialog(this, "تبدأ شفت؟");
-        b.setMessage("الشفت هيبدأ من دلوقتي، وكل أوردر بعده هيتحسب عليه.");
-        b.setPositiveButton("ابدأ", new DialogInterface.OnClickListener() {
+        AlertDialog.Builder b = Ui.dialog(this, "فتح شفت يدوياً؟");
+        b.setMessage("تقدر تفتح شفت من دلوقتي لو عايز تبدأ تتبع المسار قبل أول أوردر.");
+        b.setPositiveButton("افتح", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int w) {
                 db.startShift();
+                if (Prefs.autoTrack(MainActivity.this)
+                        && TrackService.hasLocationPermission(MainActivity.this)) {
+                    TrackService.start(MainActivity.this);
+                }
                 render(true);
             }
         });
@@ -1227,12 +1292,18 @@ public class MainActivity extends Activity {
         Db.Totals t = db.totalsOfShift(shift.id);
         if (t.n == 0) {
             db.closeShift(shift.id, null, null);
+            if (Prefs.autoTrack(this) && TrackService.running) {
+                TrackService.stop(this);
+            }
             notice = "الشفت اتقفل — مفيش أوردرات تتحفظ.";
             render(true);
             return;
         }
         String label = "تقفيلة " + Shift.label(shift.day) + " - " + Shift.time(System.currentTimeMillis());
         db.closeShift(shift.id, t, label);
+        if (Prefs.autoTrack(this) && TrackService.running) {
+            TrackService.stop(this);
+        }
         Exporter.backup(this);
         notice = "اتقفلت وحفظت التقفيلة ✓ — " + t.n + " أوردر، والمستحق للمطاعم " + Ui.eg(t.net)
                 + ". الأرقام رجعت صفر.";
@@ -1256,6 +1327,9 @@ public class MainActivity extends Activity {
         }
         String label = "تقفيلة " + Shift.label(s.day) + " - " + Shift.time(now);
         db.closeShift(s.id, t, label);
+        if (Prefs.autoTrack(this) && TrackService.running) {
+            TrackService.stop(this);
+        }
         Exporter.backup(this);
         notice = "الشفت اتقفل لوحده بعد 4 ساعات من غير أوردر — التقفيلة محفوظة.";
     }

@@ -111,7 +111,7 @@ final class Db extends SQLiteOpenHelper {
     }
 
     private Db(Context c) {
-        super(c, "orders2.db", null, 5);
+        super(c, "orders2.db", null, 6);
     }
 
     @Override
@@ -128,8 +128,10 @@ final class Db extends SQLiteOpenHelper {
         d.execSQL("CREATE INDEX orders_shift ON orders(shift)");
         d.execSQL("CREATE INDEX orders_invoice ON orders(shop, invoice)");
         d.execSQL("CREATE TABLE trips (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL,"
-                + " lat REAL NOT NULL, lon REAL NOT NULL, acc REAL NOT NULL DEFAULT 0)");
+                + " lat REAL NOT NULL, lon REAL NOT NULL, acc REAL NOT NULL DEFAULT 0,"
+                + " spd REAL NOT NULL DEFAULT 0)");
         d.execSQL("CREATE INDEX trips_ts ON trips(ts)");
+        d.execSQL(TRIP_DAYS);
         d.execSQL("CREATE TABLE edits (id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL,"
                 + " at INTEGER NOT NULL, text TEXT NOT NULL)");
         d.execSQL("CREATE INDEX edits_ord ON edits(ord)");
@@ -156,15 +158,28 @@ final class Db extends SQLiteOpenHelper {
         if (a < 4) {
             d.execSQL("CREATE TABLE IF NOT EXISTS trips (id INTEGER PRIMARY KEY AUTOINCREMENT,"
                     + " ts INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,"
-                    + " acc REAL NOT NULL DEFAULT 0)");
+                    + " acc REAL NOT NULL DEFAULT 0, spd REAL NOT NULL DEFAULT 0)");
             d.execSQL("CREATE INDEX IF NOT EXISTS trips_ts ON trips(ts)");
         }
         if (a < 5) {
             d.execSQL(PLACES);
             d.execSQL(WORK_SHIFTS);
         }
+        if (a < 6) {
+            try {
+                d.execSQL("ALTER TABLE trips ADD COLUMN spd REAL NOT NULL DEFAULT 0");
+            } catch (Exception ignored) {
+                // Column already exists if created at v4+ above.
+            }
+            d.execSQL(TRIP_DAYS);
+        }
     }
 
+    private static final String TRIP_DAYS = "CREATE TABLE IF NOT EXISTS trip_days ("
+            + "day TEXT PRIMARY KEY, km REAL NOT NULL DEFAULT 0,"
+            + " max_spd REAL NOT NULL DEFAULT 0, max_ts INTEGER NOT NULL DEFAULT 0,"
+            + " min_spd REAL NOT NULL DEFAULT 0, avg_spd REAL NOT NULL DEFAULT 0,"
+            + " move_ms INTEGER NOT NULL DEFAULT 0, stop_ms INTEGER NOT NULL DEFAULT 0)";
     private static final String PLACES = "CREATE TABLE IF NOT EXISTS places ("
             + "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
             + " lat REAL NOT NULL, lon REAL NOT NULL, radius REAL NOT NULL DEFAULT 0.15)";
@@ -582,6 +597,400 @@ final class Db extends SQLiteOpenHelper {
         c.nThen = b.n;
         c.then = b.net;
         return c;
+    }
+
+    // ---- GPS trips, speed stats, saved places, and summaries ----
+
+    static final double MIN_MOVE_KMH = 5.0;
+    private static final long MAX_GAP_MS = 180000L; // Ignore >3min gaps when splitting moving/stopped time.
+
+    static final class Point {
+        long ts;
+        double lat;
+        double lon;
+        float acc;
+        double spd; // km/h
+    }
+
+    static final class Place {
+        long id;
+        String name = "";
+        double lat;
+        double lon;
+        double radius; // km
+    }
+
+    static final class TripStats {
+        String day = "";
+        double km;
+        double maxSpd;
+        long maxTs;
+        double minMovingSpd;
+        double avgMovingSpd;
+        long moveMs;
+        long stopMs;
+    }
+
+    static final class PlaceWait {
+        long placeId;
+        String name = "";
+        long waitMs;
+    }
+
+    void addPoint(long ts, double lat, double lon, float acc, double spdKmh) {
+        ContentValues v = new ContentValues();
+        v.put("ts", ts);
+        v.put("lat", lat);
+        v.put("lon", lon);
+        v.put("acc", acc);
+        v.put("spd", Math.max(0, spdKmh));
+        getWritableDatabase().insert("trips", null, v);
+    }
+
+    Point lastPoint() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT ts, lat, lon, acc, spd FROM trips ORDER BY ts DESC LIMIT 1", null);
+        Point p = c.moveToFirst() ? point(c) : null;
+        c.close();
+        return p;
+    }
+
+    private static Point point(Cursor c) {
+        Point p = new Point();
+        p.ts = c.getLong(0);
+        p.lat = c.getDouble(1);
+        p.lon = c.getDouble(2);
+        p.acc = c.getFloat(3);
+        p.spd = c.getDouble(4);
+        return p;
+    }
+
+    List<Point> pointsOn(String day) {
+        return pointsBetween(Shift.dayStart(day), Shift.dayEnd(day));
+    }
+
+    List<Point> pointsBetween(long from, long to) {
+        List<Point> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT ts, lat, lon, acc, spd FROM trips WHERE ts >= ? AND ts <= ? ORDER BY ts ASC",
+                new String[]{String.valueOf(from), String.valueOf(to)});
+        while (c.moveToNext()) {
+            out.add(point(c));
+        }
+        c.close();
+        return out;
+    }
+
+    /** Recent points capped for smooth heatmap rendering. */
+    List<Point> heatPoints(int daysBack, int maxPoints) {
+        String today = Shift.today();
+        long from = Shift.dayStart(Shift.minusDays(today, Math.max(0, daysBack - 1)));
+        List<Point> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT ts, lat, lon, acc, spd FROM trips WHERE ts >= ? ORDER BY ts DESC LIMIT ?",
+                new String[]{String.valueOf(from), String.valueOf(Math.max(100, maxPoints))});
+        while (c.moveToNext()) {
+            out.add(point(c));
+        }
+        c.close();
+        return out;
+    }
+
+    /** Computes distance, max/min-moving/avg speeds, and moving vs stopped time for a day. */
+    TripStats tripStatsOn(String day) {
+        List<Point> pts = pointsOn(day);
+        if (!pts.isEmpty()) {
+            return computeStats(day, pts);
+        }
+        TripStats saved = savedTripDay(day);
+        return saved != null ? saved : new TripStats();
+    }
+
+    private TripStats computeStats(String day, List<Point> pts) {
+        TripStats s = new TripStats();
+        s.day = day;
+        double minMove = Double.MAX_VALUE;
+        double spdSum = 0;
+        int spdCount = 0;
+
+        for (int i = 0; i < pts.size(); i++) {
+            Point cur = pts.get(i);
+            double curSpd = cur.spd;
+            if (i > 0) {
+                Point prev = pts.get(i - 1);
+                long dt = cur.ts - prev.ts;
+                double dKm = Geo.km(prev.lat, prev.lon, cur.lat, cur.lon);
+                if (dt > 0 && dt <= MAX_GAP_MS) {
+                    double derived = dKm / (dt / 3600000.0);
+                    if (derived <= 160.0) {
+                        s.km += dKm;
+                        if (curSpd <= 0.1 && dKm >= 0.015) {
+                            curSpd = derived;
+                        }
+                    }
+                    if (curSpd >= MIN_MOVE_KMH || dKm >= 0.025) {
+                        s.moveMs += dt;
+                    } else {
+                        s.stopMs += dt;
+                    }
+                } else if (dt > MAX_GAP_MS && dKm <= 1.0 && dt <= 900000L) {
+                    // Parked/stopped cleanly between GPS sleep gaps up to 15 min
+                    s.stopMs += dt;
+                }
+            }
+            if (curSpd > s.maxSpd && curSpd <= 160.0) {
+                s.maxSpd = curSpd;
+                s.maxTs = cur.ts;
+            }
+            if (curSpd >= MIN_MOVE_KMH && curSpd <= 160.0) {
+                if (curSpd < minMove) {
+                    minMove = curSpd;
+                }
+                spdSum += curSpd;
+                spdCount++;
+            }
+        }
+        s.km = r2(s.km);
+        s.maxSpd = r2(s.maxSpd);
+        s.minMovingSpd = minMove < Double.MAX_VALUE ? r2(minMove) : 0;
+        s.avgMovingSpd = spdCount > 0 ? r2(spdSum / spdCount) : 0;
+        return s;
+    }
+
+    private TripStats savedTripDay(String day) {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT day, km, max_spd, max_ts, min_spd, avg_spd, move_ms, stop_ms"
+                        + " FROM trip_days WHERE day = ?",
+                new String[]{day});
+        TripStats s = null;
+        if (c.moveToFirst()) {
+            s = new TripStats();
+            s.day = c.getString(0);
+            s.km = c.getDouble(1);
+            s.maxSpd = c.getDouble(2);
+            s.maxTs = c.getLong(3);
+            s.minMovingSpd = c.getDouble(4);
+            s.avgMovingSpd = c.getDouble(5);
+            s.moveMs = c.getLong(6);
+            s.stopMs = c.getLong(7);
+        }
+        c.close();
+        return s;
+    }
+
+    void saveTripDay(TripStats s) {
+        if (s == null || s.day == null || s.day.length() == 0) {
+            return;
+        }
+        ContentValues v = new ContentValues();
+        v.put("day", s.day);
+        v.put("km", r2(s.km));
+        v.put("max_spd", r2(s.maxSpd));
+        v.put("max_ts", s.maxTs);
+        v.put("min_spd", r2(s.minMovingSpd));
+        v.put("avg_spd", r2(s.avgMovingSpd));
+        v.put("move_ms", s.moveMs);
+        v.put("stop_ms", s.stopMs);
+        getWritableDatabase().insertWithOnConflict("trip_days", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** Summarizes and deletes raw GPS points older than keepDays while preserving daily km forever. */
+    void pruneOldPoints(int keepDays) {
+        String cutoffDay = Shift.minusDays(Shift.today(), Math.max(7, keepDays));
+        long cutoffTs = Shift.dayStart(cutoffDay);
+        Set<String> oldDays = new HashSet<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT ts FROM trips WHERE ts < ? ORDER BY ts ASC",
+                new String[]{String.valueOf(cutoffTs)});
+        while (c.moveToNext()) {
+            oldDays.add(Shift.dayOf(c.getLong(0)));
+        }
+        c.close();
+        for (String day : oldDays) {
+            List<Point> pts = pointsOn(day);
+            if (!pts.isEmpty()) {
+                saveTripDay(computeStats(day, pts));
+            }
+        }
+        if (!oldDays.isEmpty()) {
+            getWritableDatabase().delete("trips", "ts < ?", new String[]{String.valueOf(cutoffTs)});
+        }
+    }
+
+    /** Syncs today's summary row so oil counter and monthly/calendar queries stay accurate. */
+    void syncTodayTripSummary() {
+        String today = Shift.today();
+        List<Point> pts = pointsOn(today);
+        if (!pts.isEmpty()) {
+            saveTripDay(computeStats(today, pts));
+        }
+    }
+
+    /** All-time total km across saved trip_days plus live today points (never drops on prune). */
+    double totalKmAllTime() {
+        syncTodayTripSummary();
+        Cursor c = getReadableDatabase().rawQuery("SELECT SUM(km) FROM trip_days", null);
+        double total = c.moveToFirst() ? c.getDouble(0) : 0;
+        c.close();
+        return r2(total);
+    }
+
+    /** day -> km map for one month ("yyyy-MM") used by CalendarActivity. */
+    Map<String, Double> kmMapForMonth(String prefix) {
+        syncTodayTripSummary();
+        Map<String, Double> out = new LinkedHashMap<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT day, km FROM trip_days WHERE day LIKE ? AND km > 0",
+                new String[]{prefix + "%"});
+        while (c.moveToNext()) {
+            out.put(c.getString(0), r2(c.getDouble(1)));
+        }
+        c.close();
+        return out;
+    }
+
+    /** Summary km and max speed across a date range [fromDay, toDay]. */
+    TripStats tripRangeStats(String fromDay, String toDay) {
+        syncTodayTripSummary();
+        TripStats s = new TripStats();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT SUM(km), MAX(max_spd), SUM(move_ms), SUM(stop_ms), AVG(NULLIF(avg_spd, 0))"
+                        + " FROM trip_days WHERE day >= ? AND day <= ?",
+                new String[]{fromDay, toDay});
+        if (c.moveToFirst()) {
+            s.km = r2(c.getDouble(0));
+            s.maxSpd = r2(c.getDouble(1));
+            s.moveMs = c.getLong(2);
+            s.stopMs = c.getLong(3);
+            s.avgMovingSpd = r2(c.getDouble(4));
+        }
+        c.close();
+        return s;
+    }
+
+    /** Best distance day in a month prefix ("yyyy-MM"). */
+    TripStats bestKmDay(String prefix) {
+        syncTodayTripSummary();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT day, km, max_spd, max_ts, min_spd, avg_spd, move_ms, stop_ms"
+                        + " FROM trip_days WHERE day LIKE ? AND km > 0 ORDER BY km DESC LIMIT 1",
+                new String[]{prefix + "%"});
+        TripStats s = null;
+        if (c.moveToFirst()) {
+            s = new TripStats();
+            s.day = c.getString(0);
+            s.km = c.getDouble(1);
+            s.maxSpd = c.getDouble(2);
+            s.maxTs = c.getLong(3);
+            s.minMovingSpd = c.getDouble(4);
+            s.avgMovingSpd = c.getDouble(5);
+            s.moveMs = c.getLong(6);
+            s.stopMs = c.getLong(7);
+        }
+        c.close();
+        return s;
+    }
+
+    // ---- Saved places & waiting time ----
+
+    List<Place> places() {
+        List<Place> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id, name, lat, lon, radius FROM places ORDER BY id ASC", null);
+        while (c.moveToNext()) {
+            Place p = new Place();
+            p.id = c.getLong(0);
+            p.name = c.getString(1);
+            p.lat = c.getDouble(2);
+            p.lon = c.getDouble(3);
+            p.radius = c.getDouble(4);
+            out.add(p);
+        }
+        c.close();
+        return out;
+    }
+
+    long addPlace(String name, double lat, double lon, double radiusKm) {
+        ContentValues v = new ContentValues();
+        v.put("name", name.trim());
+        v.put("lat", lat);
+        v.put("lon", lon);
+        v.put("radius", Math.max(0.05, radiusKm));
+        return getWritableDatabase().insert("places", null, v);
+    }
+
+    void deletePlace(long id) {
+        getWritableDatabase().delete("places", "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    Place placeNear(double lat, double lon) {
+        Place best = null;
+        double bestKm = 0;
+        for (Place p : places()) {
+            double km = Geo.km(lat, lon, p.lat, p.lon);
+            if (km <= p.radius && (best == null || km < bestKm)) {
+                best = p;
+                bestKm = km;
+            }
+        }
+        return best;
+    }
+
+    /** Calculates total waiting time spent inside each saved place during one day. */
+    List<PlaceWait> waitsOn(String day) {
+        List<Place> allPlaces = places();
+        List<PlaceWait> out = new ArrayList<>();
+        if (allPlaces.isEmpty()) {
+            return out;
+        }
+        List<Point> pts = pointsOn(day);
+        if (pts.size() < 2) {
+            return out;
+        }
+        Map<Long, PlaceWait> map = new LinkedHashMap<>();
+        for (Place p : allPlaces) {
+            PlaceWait pw = new PlaceWait();
+            pw.placeId = p.id;
+            pw.name = p.name;
+            map.put(p.id, pw);
+        }
+        for (int i = 1; i < pts.size(); i++) {
+            Point prev = pts.get(i - 1);
+            Point cur = pts.get(i);
+            long dt = cur.ts - prev.ts;
+            if (dt <= 0 || dt > 1200000L) { // cap individual sleep gap at 20 min
+                continue;
+            }
+            Place at = placeNear(prev.lat, prev.lon, allPlaces);
+            if (at != null) {
+                Place next = placeNear(cur.lat, cur.lon, allPlaces);
+                if (next != null && next.id == at.id) {
+                    PlaceWait pw = map.get(at.id);
+                    if (pw != null) {
+                        pw.waitMs += dt;
+                    }
+                }
+            }
+        }
+        for (PlaceWait pw : map.values()) {
+            if (pw.waitMs >= 60000L) { // show waits >= 1 min
+                out.add(pw);
+            }
+        }
+        return out;
+    }
+
+    private static Place placeNear(double lat, double lon, List<Place> places) {
+        Place best = null;
+        double bestKm = 0;
+        for (Place p : places) {
+            double km = Geo.km(lat, lon, p.lat, p.lon);
+            if (km <= p.radius && (best == null || km < bestKm)) {
+                best = p;
+                bestKm = km;
+            }
+        }
+        return best;
     }
 
     static final class Edit {

@@ -90,6 +90,7 @@ public class CalendarActivity extends Activity {
         root.addView(Ui.gap(this, 6));
 
         Map<String, int[]> data = db.month(Shift.dayKey(year, month, 1).substring(0, 7));
+        Map<String, Double> kms = db.kmMapForMonth(Shift.dayKey(year, month, 1).substring(0, 7));
         int days = Shift.daysInMonth(year, month);
         int lead = Shift.weekColumn(year, month, 1);
         LinearLayout row = Ui.row(this);
@@ -101,7 +102,8 @@ public class CalendarActivity extends Activity {
         for (int d = 1; d <= days; d++) {
             final String key = Shift.dayKey(year, month, d);
             int[] v = data.get(key);
-            row.addView(cellFor(d, v), cell());
+            Double km = kms.get(key);
+            row.addView(cellFor(d, v, km == null ? 0 : km), cell());
             col++;
             if (col == 7) {
                 root.addView(row);
@@ -119,25 +121,28 @@ public class CalendarActivity extends Activity {
 
         root.addView(Ui.gap(this, 14));
         LinearLayout legend = Ui.card(this);
-        legend.addView(Ui.tv(this, "الرقم جوه الخانة = عدد أوردرات اليوم", 12f, Ui.MUTED, false));
+        legend.addView(Ui.tv(this, "الرقم الأخضر = عدد أوردرات اليوم", 12f, Ui.MUTED, false));
+        legend.addView(Ui.tv(this, "الرقم الأزرق = الكيلومترات اليومية", 12f, Ui.MUTED, false));
         legend.addView(Ui.tv(this, "الإطار الأخضر = يوم فيه تقفيلة محفوظة", 12f, Ui.MUTED, false));
         root.addView(legend);
     }
 
     private LinearLayout.LayoutParams cell() {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(46), 1f);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(56), 1f);
         p.setMargins(Ui.dp(2), Ui.dp(2), Ui.dp(2), Ui.dp(2));
         return p;
     }
 
-    private View cellFor(int day, int[] v) {
+    private View cellFor(int day, int[] v, double km) {
         LinearLayout box = Ui.column(this);
         box.setGravity(Gravity.CENTER);
         int count = v == null ? 0 : v[0];
         int closings = v == null ? 0 : v[1];
-        box.setBackground(Ui.box(count > 0 ? Ui.CARD : 0x00000000, 12, closings > 0 ? Ui.GREEN : (count > 0 ? Ui.LINE : 0x00000000), closings > 0 ? 2 : 1));
-        box.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
-        TextView num = Ui.tv(this, String.valueOf(day), 14f, count > 0 ? Ui.INK : Ui.MUTED, count > 0);
+        boolean hasData = count > 0 || closings > 0 || km >= 0.1;
+        box.setBackground(Ui.box(hasData ? Ui.CARD : 0x00000000, 12,
+                closings > 0 ? Ui.GREEN : (hasData ? Ui.LINE : 0x00000000), closings > 0 ? 2 : 1));
+        box.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
+        TextView num = Ui.tv(this, String.valueOf(day), 13.5f, hasData ? Ui.INK : Ui.MUTED, hasData);
         num.setGravity(Gravity.CENTER);
         box.addView(num);
         if (count > 0) {
@@ -145,8 +150,13 @@ public class CalendarActivity extends Activity {
             c.setGravity(Gravity.CENTER);
             box.addView(c);
         }
+        if (km >= 0.1) {
+            TextView k = Ui.tv(this, Math.round(km) + "كم", 9.5f, Ui.INFO, true);
+            k.setGravity(Gravity.CENTER);
+            box.addView(k);
+        }
         box.setLayoutParams(cell());
-        if (count > 0 || closings > 0) {
+        if (hasData) {
             final String key = Shift.dayKey(year, month, day);
             box.setOnClickListener(new View.OnClickListener() {
                 @Override

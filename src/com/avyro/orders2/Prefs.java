@@ -75,4 +75,76 @@ final class Prefs {
     static void setTheme(Context c, String mode) {
         p(c).edit().putString("theme", "light".equals(mode) ? "light" : "dark").apply();
     }
+
+    static boolean autoTrack(Context c) {
+        return p(c).getBoolean("auto_track", true);
+    }
+
+    static void setAutoTrack(Context c, boolean on) {
+        p(c).edit().putBoolean("auto_track", on).apply();
+    }
+
+    static boolean trackingActive(Context c) {
+        return p(c).getBoolean("tracking_active", false);
+    }
+
+    static void setTrackingActive(Context c, boolean on) {
+        p(c).edit().putBoolean("tracking_active", on).apply();
+    }
+
+    static double fuelKmPerLiter(Context c) {
+        return Double.longBitsToDouble(p(c).getLong("fuel_kml", Double.doubleToLongBits(35.0)));
+    }
+
+    static void setFuelKmPerLiter(Context c, double v) {
+        p(c).edit().putLong("fuel_kml", Double.doubleToLongBits(Math.max(1.0, v))).apply();
+    }
+
+    static double fuelPrice(Context c) {
+        return Double.longBitsToDouble(p(c).getLong("fuel_price", Double.doubleToLongBits(15.25)));
+    }
+
+    static void setFuelPrice(Context c, double v) {
+        p(c).edit().putLong("fuel_price", Double.doubleToLongBits(Math.max(0.0, v))).apply();
+    }
+
+    /** Oil change counter only (user request #14). */
+    static double oilIntervalKm(Context c) {
+        return Double.longBitsToDouble(p(c).getLong("oil_interval", Double.doubleToLongBits(1000.0)));
+    }
+
+    static void setOilIntervalKm(Context c, double v) {
+        p(c).edit().putLong("oil_interval", Double.doubleToLongBits(Math.max(50.0, v))).apply();
+    }
+
+    static double oilStartTotalKm(Context c) {
+        return Double.longBitsToDouble(p(c).getLong("oil_start_km", Double.doubleToLongBits(0.0)));
+    }
+
+    static void setOilStartTotalKm(Context c, double totalKm) {
+        p(c).edit().putLong("oil_start_km", Double.doubleToLongBits(Math.max(0.0, totalKm))).apply();
+    }
+
+    static int pruneDays(Context c) {
+        return p(c).getInt("prune_days", 60);
+    }
+
+    static void setPruneDays(Context c, int days) {
+        p(c).edit().putInt("prune_days", Math.max(7, days)).apply();
+    }
+
+    static double lastMapLat(Context c) {
+        return Double.longBitsToDouble(p(c).getLong("map_lat", Double.doubleToLongBits(30.0444)));
+    }
+
+    static double lastMapLon(Context c) {
+        return Double.longBitsToDouble(p(c).getLong("map_lon", Double.doubleToLongBits(31.2357)));
+    }
+
+    static void setLastMapCenter(Context c, double lat, double lon) {
+        p(c).edit()
+                .putLong("map_lat", Double.doubleToLongBits(lat))
+                .putLong("map_lon", Double.doubleToLongBits(lon))
+                .apply();
+    }
 }

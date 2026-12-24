@@ -322,11 +322,15 @@ public class FormActivity extends Activity {
         saveButton.setEnabled(false);
         long now = System.currentTimeMillis();
         Db.ShiftRow open = db.openShift();
+        boolean openingNewShift = open == null;
         String day = open != null ? open.day : Shift.today();
         boolean dup = db.looksDuplicate(shop, inv, day);
         long shift = db.ensureShift();
         db.addOrder(shift, shop, inv, amount, delivery, Math.max(0, zone + 1), visa, now, dup ? Db.REVIEW : Db.NEW);
         Prefs.setShop(this, shop);
+        if (openingNewShift && Prefs.autoTrack(this) && TrackService.hasLocationPermission(this)) {
+            TrackService.start(this);
+        }
         if (dup) {
             Ui.toast(this, "نفس رقم الأوردر متسجل النهاردة — راح لـ«المراجعة»");
         } else {

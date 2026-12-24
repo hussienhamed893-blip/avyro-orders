@@ -16,14 +16,21 @@ public class SettingsActivity extends Activity {
 
     private final EditText[] fees = new EditText[Prefs.ZONES.length];
     private EditText target;
+    private EditText fuelKml;
+    private EditText fuelPrice;
+    private EditText oilInterval;
+    private int pruneDays;
+    private boolean autoTrack;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Ui.styleActivity(this);
+        pruneDays = Prefs.pruneDays(this);
+        autoTrack = Prefs.autoTrack(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
-        LinearLayout root = Ui.column(this);
+        final LinearLayout root = Ui.column(this);
         root.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(26));
         scroll.addView(root);
         setContentView(scroll);
@@ -60,6 +67,68 @@ public class SettingsActivity extends Activity {
         }
         themeCard.addView(themeRow);
         root.addView(themeCard);
+
+        root.addView(Ui.gap(this, 12));
+        LinearLayout trackCard = Ui.card(this);
+        trackCard.addView(Ui.tv(this, "تتبع المسار والبنزين والزيت", 12f, Ui.MUTED, true));
+        trackCard.addView(Ui.gap(this, 8));
+
+        LinearLayout autoRow = Ui.row(this);
+        autoRow.setGravity(Gravity.CENTER_VERTICAL);
+        autoRow.addView(Ui.tv(this, "تتبع تلقائي مع فتح وقفل الشفت", 13f, Ui.INK, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView autoChip = Ui.pill(this, autoTrack ? "شغال ✓" : "متوقف",
+                autoTrack ? Ui.GREEN : Ui.PANEL, autoTrack ? Ui.ON_ACCENT : Ui.MUTED, 12f);
+        autoChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                autoTrack = !autoTrack;
+                autoChip.setText(autoTrack ? "شغال ✓" : "متوقف");
+                autoChip.setBackground(Ui.ripple(autoTrack ? Ui.GREEN : Ui.PANEL, 12, 0, 0));
+                autoChip.setTextColor(autoTrack ? Ui.ON_ACCENT : Ui.MUTED);
+            }
+        });
+        autoRow.addView(autoChip);
+        trackCard.addView(autoRow);
+        trackCard.addView(Ui.gap(this, 10));
+
+        fuelKml = numRow(trackCard, "استهلاك الموتوسيكل (كم / لتر)", Db.num(Prefs.fuelKmPerLiter(this)));
+        fuelPrice = numRow(trackCard, "سعر لتر البنزين (ج.م)", Db.num(Prefs.fuelPrice(this)));
+        oilInterval = numRow(trackCard, "غيار الزيت كل (كم)", Db.num(Prefs.oilIntervalKm(this)));
+
+        trackCard.addView(Ui.gap(this, 10));
+        trackCard.addView(Ui.tv(this, "الاحتفاظ بتفاصيل نقاط الـ GPS لمدة", 12f, Ui.MUTED, false));
+        trackCard.addView(Ui.gap(this, 6));
+        final LinearLayout pruneRow = Ui.row(this);
+        final int[] pruneChoices = {30, 60, 90};
+        final TextView[] pruneChips = new TextView[pruneChoices.length];
+        for (int i = 0; i < pruneChoices.length; i++) {
+            final int d = pruneChoices[i];
+            boolean on = pruneDays == d;
+            final TextView ch = Ui.pill(this, d + " يوم", on ? Ui.INFO : Ui.PANEL,
+                    on ? Ui.ON_ACCENT : Ui.INK, 12f);
+            pruneChips[i] = ch;
+            ch.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pruneDays = d;
+                    for (int j = 0; j < pruneChoices.length; j++) {
+                        boolean sel = pruneChoices[j] == pruneDays;
+                        pruneChips[j].setBackground(Ui.ripple(sel ? Ui.INFO : Ui.PANEL, 12, 0, 0));
+                        pruneChips[j].setTextColor(sel ? Ui.ON_ACCENT : Ui.INK);
+                    }
+                }
+            });
+            pruneRow.addView(ch, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (i + 1 < pruneChoices.length) {
+                pruneRow.addView(Ui.hgap(this, 6));
+            }
+        }
+        trackCard.addView(pruneRow);
+        trackCard.addView(Ui.gap(this, 4));
+        trackCard.addView(Ui.tv(this, "إجمالي الكيلومترات اليومي بيفضل محفوظ للأبد حتى بعد مسح النقاط القديمة.",
+                11f, Ui.MUTED, false));
+        root.addView(trackCard);
 
         root.addView(Ui.gap(this, 12));
         LinearLayout targetCard = Ui.card(this);
@@ -139,6 +208,15 @@ public class SettingsActivity extends Activity {
                     Ui.toast(SettingsActivity.this, "تحدي الشفت لازم يكون 1 أو أكتر");
                     return;
                 }
+                double kml = parsePos(fuelKml, 35.0);
+                double fPrice = parseNonNeg(fuelPrice, 15.25);
+                double oil = Math.max(50.0, parsePos(oilInterval, 1000.0));
+
+                Prefs.setAutoTrack(SettingsActivity.this, autoTrack);
+                Prefs.setFuelKmPerLiter(SettingsActivity.this, kml);
+                Prefs.setFuelPrice(SettingsActivity.this, fPrice);
+                Prefs.setOilIntervalKm(SettingsActivity.this, oil);
+                Prefs.setPruneDays(SettingsActivity.this, pruneDays);
                 Prefs.setZones(SettingsActivity.this, z);
                 Prefs.setTarget(SettingsActivity.this, t);
                 Ui.toast(SettingsActivity.this, "اتحفظ ✓");
@@ -149,8 +227,48 @@ public class SettingsActivity extends Activity {
 
         root.addView(Ui.gap(this, 12));
         LinearLayout note = Ui.card(this);
-        note.addView(Ui.tv(this, "كل أوردراتك وتقفيلاتك محفوظة على الموبايل بس — "
-                + "التطبيق شغال بدون إنترنت ومفيش أي بيانات بتتبعت بره جهازك.", 12f, Ui.MUTED, false));
+        note.addView(Ui.tv(this, "كل أوردراتك وتقفيلاتك وإحداثياتك محفوظة على الموبايل فقط ومفيش أي بيانات بتتبعت لأي سيرفر. "
+                + "الإنترنت يُستخدم فقط عند تحميل بلاطات خريطة OpenStreetMap.", 12f, Ui.MUTED, false));
         root.addView(note);
+    }
+
+    private EditText numRow(LinearLayout parent, String label, String value) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(6), 0, 0);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(Ui.tv(this, label, 12.5f, Ui.INK, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setTypeface(Ui.font(false));
+        e.setFontFeatureSettings("tnum");
+        e.setTextSize(14.5f);
+        e.setTextColor(Ui.INK);
+        e.setGravity(Gravity.CENTER);
+        e.setBackground(Ui.box(Ui.FIELD, 10, Ui.LINE, 1));
+        e.setPadding(Ui.dp(8), Ui.dp(6), Ui.dp(8), Ui.dp(6));
+        e.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(92), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(e);
+        parent.addView(row);
+        return e;
+    }
+
+    private static double parsePos(EditText e, double fallback) {
+        try {
+            double v = Double.parseDouble(Ui.cleanNumber(e.getText().toString()));
+            return v > 0 ? v : fallback;
+        } catch (Exception ex) {
+            return fallback;
+        }
+    }
+
+    private static double parseNonNeg(EditText e, double fallback) {
+        try {
+            double v = Double.parseDouble(Ui.cleanNumber(e.getText().toString()));
+            return v >= 0 ? v : fallback;
+        } catch (Exception ex) {
+            return fallback;
+        }
     }
 }

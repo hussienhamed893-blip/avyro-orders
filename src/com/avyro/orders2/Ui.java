@@ -610,6 +610,21 @@ final class Ui {
                     canvas.drawCircle(4.5f * s, 6f * s, 0.8f * s, paint);
                     canvas.drawCircle(4.5f * s, 12f * s, 0.8f * s, paint);
                     canvas.drawCircle(4.5f * s, 18f * s, 0.8f * s, paint);
+                } else if ("map".equals(kind)) {
+                    p.moveTo(3f * s, 6f * s);
+                    p.lineTo(9f * s, 4f * s);
+                    p.lineTo(15f * s, 6f * s);
+                    p.lineTo(21f * s, 4f * s);
+                    p.lineTo(21f * s, 18f * s);
+                    p.lineTo(15f * s, 20f * s);
+                    p.lineTo(9f * s, 18f * s);
+                    p.lineTo(3f * s, 20f * s);
+                    p.close();
+                    p.moveTo(9f * s, 4f * s);
+                    p.lineTo(9f * s, 18f * s);
+                    p.moveTo(15f * s, 6f * s);
+                    p.lineTo(15f * s, 20f * s);
+                    canvas.drawPath(p, paint);
                 }
             }
 
