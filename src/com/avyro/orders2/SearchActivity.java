@@ -1,0 +1,101 @@
+package com.avyro.orders2;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+
+import java.util.List;
+
+/** Finds a saved order by its number, from any day, and opens it for editing. */
+public class SearchActivity extends Activity {
+
+    private Db db;
+    private LinearLayout results;
+    private EditText box;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        db = Db.get(this);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BG);
+        LinearLayout root = Ui.column(this);
+        root.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(26));
+        scroll.addView(root);
+        setContentView(scroll);
+
+        root.addView(Ui.tv(this, "بحث برقم الأوردر", 22f, Ui.INK, true));
+        root.addView(Ui.gap(this, 12));
+
+        box = new EditText(this);
+        box.setHint("رقم الأوردر");
+        box.setHintTextColor(Ui.MUTED);
+        box.setTextColor(Ui.INK);
+        box.setTextSize(18f);
+        box.setSingleLine(true);
+        box.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        box.setTextDirection(View.TEXT_DIRECTION_RTL);
+        box.setBackground(Ui.box(Ui.FIELD, 12, Ui.LINE, 1));
+        box.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+        box.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                draw(s.toString());
+            }
+        });
+        root.addView(box);
+
+        root.addView(Ui.gap(this, 12));
+        results = Ui.column(this);
+        root.addView(results);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        draw(box.getText().toString());
+    }
+
+    private void draw(String query) {
+        results.removeAllViews();
+        if (query.trim().length() == 0) {
+            results.addView(Ui.tv(this, "اكتب رقم الأوردر، وهيظهر هنا من أي يوم.", 12f, Ui.MUTED, false));
+            return;
+        }
+        List<Db.Order> found = db.search(query);
+        if (found.isEmpty()) {
+            LinearLayout card = Ui.card(this);
+            card.addView(Ui.tv(this, "مفيش أوردر بالرقم ده", 13f, Ui.MUTED, false));
+            results.addView(card);
+            return;
+        }
+        for (final Db.Order o : found) {
+            LinearLayout card = Ui.orderCard(this, o, true);
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Intent i = new Intent(SearchActivity.this, FormActivity.class);
+                    i.putExtra("orderId", o.id);
+                    startActivity(i);
+                }
+            });
+            results.addView(card);
+            results.addView(Ui.gap(this, 8));
+        }
+    }
+}

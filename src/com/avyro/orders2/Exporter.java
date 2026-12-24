@@ -1,0 +1,123 @@
+package com.avyro.orders2;
+
+import android.content.Context;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * The whole record as CSV text, and a quiet copy of it on the phone at every closing.
+ * There is no export button: the copy is the safety net, and the app itself is the record.
+ */
+final class Exporter {
+
+    private static final int KEEP = 10;
+    private static final byte[] BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+
+    private Exporter() {
+    }
+
+    private static String q(String s) {
+        if (s == null) {
+            return "";
+        }
+        if (s.indexOf(',') < 0 && s.indexOf('"') < 0 && s.indexOf('\n') < 0) {
+            return s;
+        }
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    private static String n(double v) {
+        return Db.num(v);
+    }
+
+    static String csv(Context c) {
+        Db db = Db.get(c);
+        StringBuilder sb = new StringBuilder();
+        sb.append("الأوردرات\n");
+        sb.append("التاريخ,اليوم,بداية الشفت,الوقت,المطعم,رقم الأوردر,الإجمالي,التوصيل,المنطقة,الدفع,الصافي\n");
+        List<Db.Order> orders = db.allOrders();
+        Db.Totals all = new Db.Totals();
+        for (Db.Order o : orders) {
+            all.add(o);
+            sb.append(o.day).append(',');
+            sb.append(q(Shift.weekday(o.day))).append(',');
+            sb.append(q(Shift.time(o.shiftStart))).append(',');
+            sb.append(q(Shift.time(o.ts))).append(',');
+            sb.append(Db.name(o.shop)).append(',');
+            sb.append(q(o.invoice)).append(',');
+            sb.append(n(o.total)).append(',');
+            sb.append(n(o.fee)).append(',');
+            sb.append(o.zone > 0 ? String.valueOf(o.zone) : "").append(',');
+            sb.append(o.visa ? "فيزا" : "كاش").append(',');
+            sb.append(n(o.total - o.fee)).append('\n');
+        }
+        all.finish();
+        sb.append("\nالإجمالي\n");
+        sb.append(",,عدد الأوردرات,").append(all.n).append(",,,,,,,\n");
+        sb.append(",,المبيعات,").append(n(all.sales)).append(",,,,,,,\n");
+        sb.append(",,التوصيل,").append(n(all.fee)).append(",,,,,,,\n");
+        sb.append(",,الفيزا,").append(n(all.visa)).append(",,,,,,,\n");
+        sb.append(",,الكاش,").append(n(all.cash)).append(",,,,,,,\n");
+        sb.append(",,المطلوب للمطعم,").append(n(all.net)).append(",,,,,,,\n");
+
+        sb.append("\nالتقفيلات\n");
+        sb.append("التاريخ,وقت القفل,عدد الأوردرات,المبيعات,التوصيل,الفيزا,الكاش,الصافي,المطلوب للمطعم,التسمية\n");
+        List<Db.Closing> closings = db.allClosings();
+        for (Db.Closing k : closings) {
+            sb.append(k.day).append(',');
+            sb.append(q(Shift.time(k.at))).append(',');
+            sb.append(k.n).append(',');
+            sb.append(n(k.sales)).append(',');
+            sb.append(n(k.fee)).append(',');
+            sb.append(n(k.visa)).append(',');
+            sb.append(n(k.cash)).append(',');
+            sb.append(n(k.net)).append(',');
+            sb.append(n(k.net)).append(',');
+            sb.append(q(k.label)).append('\n');
+        }
+        if (closings.isEmpty()) {
+            sb.append(",,,,,,,,,\n");
+        }
+        return sb.toString();
+    }
+
+    /** A copy on the phone at every closing, so a lost phone is not a lost day. */
+    static void backup(Context c) {
+        try {
+            File dir = c.getExternalFilesDir("backups");
+            if (dir == null) {
+                dir = new File(c.getFilesDir(), "backups");
+            }
+            if (!dir.exists() && !dir.mkdirs()) {
+                return;
+            }
+            java.text.SimpleDateFormat stamp = new java.text.SimpleDateFormat("HHmmss", java.util.Locale.US);
+            stamp.setTimeZone(Shift.TZ);
+            File file = new File(dir, "backup-" + Shift.today() + "-"
+                    + stamp.format(new java.util.Date())
+                    + ".csv");
+            FileOutputStream out = new FileOutputStream(file);
+            out.write(BOM);
+            out.write(csv(c).getBytes("UTF-8"));
+            out.close();
+            File[] all = dir.listFiles();
+            if (all != null && all.length > KEEP) {
+                Arrays.sort(all, new Comparator<File>() {
+                    @Override
+                    public int compare(File x, File y) {
+                        return Long.valueOf(x.lastModified()).compareTo(y.lastModified());
+                    }
+                });
+                for (int i = 0; i < all.length - KEEP; i++) {
+                    all[i].delete();
+                }
+            }
+        } catch (Exception ignored) {
+            // A copy that fails never blocks the closing itself.
+        }
+    }
+}
