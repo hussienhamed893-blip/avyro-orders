@@ -39,6 +39,8 @@ final class MapView extends View {
     private double liveLat;
     private double liveLon;
     private boolean hasLive;
+    private boolean userPanned;
+    private boolean autoCenteredOnce;
 
     private final Paint tilePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -173,8 +175,28 @@ final class MapView extends View {
     void setLive(double lat, double lon, boolean active) {
         liveLat = lat;
         liveLon = lon;
-        hasLive = active && (lat != 0 || lon != 0);
+        boolean valid = (lat != 0 || lon != 0);
+        hasLive = valid;
+        if (valid && !userPanned && !autoCenteredOnce) {
+            centerLat = lat;
+            centerLon = lon;
+            if (zoom < 15) zoom = 15;
+            autoCenteredOnce = true;
+        }
         invalidate();
+    }
+
+    boolean centerOnLive() {
+        if (liveLat == 0 && liveLon == 0) {
+            return false;
+        }
+        userPanned = false;
+        autoCenteredOnce = true;
+        centerLat = liveLat;
+        centerLon = liveLon;
+        zoom = 16;
+        invalidate();
+        return true;
     }
 
     void fitRouteOrCenter(double fallbackLat, double fallbackLon) {
@@ -358,6 +380,7 @@ final class MapView extends View {
                     double cWY = Geo.latToWorldY(centerLat, zoom) - dy / ts;
                     centerLon = Math.max(-180, Math.min(180, Geo.worldXToLon(cWX, zoom)));
                     centerLat = Math.max(-85, Math.min(85, Geo.worldYToLat(cWY, zoom)));
+                    userPanned = true;
                     invalidate();
                 }
                 return true;

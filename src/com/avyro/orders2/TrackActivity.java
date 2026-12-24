@@ -81,6 +81,7 @@ public class TrackActivity extends Activity {
         super.onResume();
         Ui.styleActivity(this);
         mapView.updateThemePaints();
+        TrackService.seedLastKnownLocation(this);
         draw();
         handler.removeCallbacks(ticker);
         handler.postDelayed(ticker, 3000L);
@@ -184,19 +185,19 @@ public class TrackActivity extends Activity {
         String avgVal = st.avgMovingSpd > 0 ? Geo.fmtSpeed(st.avgMovingSpd) : "—";
 
         LinearLayout r1 = Ui.row(this);
-        r1.addView(Ui.tile(this, "القصوى", maxVal, Ui.DANGER),
+        r1.addView(statTile("القصوى", maxVal, Ui.DANGER),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         r1.addView(Ui.hgap(this, 6));
-        r1.addView(Ui.tile(this, "أقل حركة", minVal, Ui.VISA),
+        r1.addView(statTile("أقل سرعة حركة", minVal, Ui.VISA),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         hero.addView(r1);
         hero.addView(Ui.gap(this, 6));
 
         LinearLayout r2 = Ui.row(this);
-        r2.addView(Ui.tile(this, "متوسط", avgVal, Ui.INFO),
+        r2.addView(statTile("متوسط الحركة", avgVal, Ui.INFO),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         r2.addView(Ui.hgap(this, 6));
-        r2.addView(Ui.tile(this, "حركة / وقوف",
+        r2.addView(statTile("حركة / وقوف",
                 Geo.fmtDur(st.moveMs) + " • " + Geo.fmtDur(st.stopMs), Ui.WARN),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         hero.addView(r2);
@@ -250,10 +251,20 @@ public class TrackActivity extends Activity {
 
         LinearLayout head = Ui.row(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Ui.tv(this, "الخريطة والمسار", 13.5f, Ui.INK, true),
+        head.addView(Ui.tv(this, "الخريطة والمسار", 14f, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(Ui.tv(this, "أخضر <30 • أصفر 30-60 • أحمر >60", 10.5f, Ui.MUTED, false));
         card.addView(head);
+        card.addView(Ui.gap(this, 4));
+
+        // Clean dot legend (avoids RTL '<' / '>' bidi flip)
+        LinearLayout legend = Ui.row(this);
+        legend.setGravity(Gravity.CENTER_VERTICAL);
+        legend.addView(legendDot(Ui.GREEN, "أقل من 30"));
+        legend.addView(Ui.hgap(this, 10));
+        legend.addView(legendDot(Ui.WARN, "30 – 60"));
+        legend.addView(Ui.hgap(this, 10));
+        legend.addView(legendDot(Ui.DANGER, "فوق 60 كم/س"));
+        card.addView(legend);
         card.addView(Ui.gap(this, 8));
 
         // Layer chips
@@ -320,49 +331,58 @@ public class TrackActivity extends Activity {
         frame.setClipToOutline(true);
         frame.addView(mapView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(320)));
+        card.addView(frame);
+        card.addView(Ui.gap(this, 8));
 
-        // Floating zoom + center buttons
-        LinearLayout zoomCol = Ui.column(this);
-        TextView zIn = Ui.pill(this, "+", Ui.CARD, Ui.INK, 16f);
-        zIn.setPadding(Ui.dp(10), Ui.dp(5), Ui.dp(10), Ui.dp(5));
-        zIn.setBackground(Ui.ripple(Ui.CARD, 10, Ui.LINE, 1));
-        zIn.setOnClickListener(new View.OnClickListener() {
+        // Always-visible map controls bar directly below the map (never clipped or hidden)
+        LinearLayout ctrlRow = Ui.row(this);
+        ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView myLoc = Ui.pill(this, "◎ موقعي الآن", Ui.INFO, Ui.ON_ACCENT, 12.5f);
+        myLoc.setBackground(Ui.ripple(Ui.INFO, 12, 0, 0));
+        myLoc.setPadding(Ui.dp(12), Ui.dp(8), Ui.dp(12), Ui.dp(8));
+        myLoc.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                mapView.setZoom(mapView.getZoom() + 1);
+                jumpToMyLocation();
             }
         });
-        TextView zOut = Ui.pill(this, "−", Ui.CARD, Ui.INK, 16f);
-        zOut.setPadding(Ui.dp(10), Ui.dp(5), Ui.dp(10), Ui.dp(5));
-        zOut.setBackground(Ui.ripple(Ui.CARD, 10, Ui.LINE, 1));
-        zOut.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                mapView.setZoom(mapView.getZoom() - 1);
-            }
-        });
-        TextView fit = Ui.pill(this, "◎", Ui.CARD, Ui.GREEN, 15f);
-        fit.setPadding(Ui.dp(9), Ui.dp(5), Ui.dp(9), Ui.dp(5));
-        fit.setBackground(Ui.ripple(Ui.CARD, 10, Ui.LINE, 1));
-        fit.setOnClickListener(new View.OnClickListener() {
+        ctrlRow.addView(myLoc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ctrlRow.addView(Ui.hgap(this, 6));
+
+        TextView fitBtn = Ui.pill(this, "المسار", Ui.PANEL, Ui.INK, 12f);
+        fitBtn.setPadding(Ui.dp(11), Ui.dp(8), Ui.dp(11), Ui.dp(8));
+        fitBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 mapView.fitRouteOrCenter(Prefs.lastMapLat(TrackActivity.this),
                         Prefs.lastMapLon(TrackActivity.this));
             }
         });
-        zoomCol.addView(zIn);
-        zoomCol.addView(Ui.gap(this, 6));
-        zoomCol.addView(zOut);
-        zoomCol.addView(Ui.gap(this, 6));
-        zoomCol.addView(fit);
-        FrameLayout.LayoutParams zp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        zp.gravity = Gravity.BOTTOM | Gravity.LEFT;
-        zp.setMargins(Ui.dp(10), 0, 0, Ui.dp(10));
-        frame.addView(zoomCol, zp);
+        ctrlRow.addView(fitBtn);
+        ctrlRow.addView(Ui.hgap(this, 6));
 
-        card.addView(frame);
+        TextView zIn = Ui.pill(this, "+", Ui.PANEL, Ui.INK, 16f);
+        zIn.setPadding(Ui.dp(13), Ui.dp(5), Ui.dp(13), Ui.dp(5));
+        zIn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mapView.setZoom(mapView.getZoom() + 1);
+            }
+        });
+        ctrlRow.addView(zIn);
+        ctrlRow.addView(Ui.hgap(this, 6));
+
+        TextView zOut = Ui.pill(this, "−", Ui.PANEL, Ui.INK, 16f);
+        zOut.setPadding(Ui.dp(13), Ui.dp(5), Ui.dp(13), Ui.dp(5));
+        zOut.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mapView.setZoom(mapView.getZoom() - 1);
+            }
+        });
+        ctrlRow.addView(zOut);
+        card.addView(ctrlRow);
         card.addView(Ui.gap(this, 8));
 
         // Offline download controls
@@ -371,6 +391,64 @@ public class TrackActivity extends Activity {
         fillCacheRow();
         card.addView(cacheRow);
         root.addView(card);
+    }
+
+    private LinearLayout statTile(String label, String value, int valueColor) {
+        LinearLayout box = Ui.column(this);
+        box.setBackground(Ui.box(Ui.PANEL, 12, 0, 0));
+        box.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        box.addView(Ui.tv(this, label, 11.5f, Ui.MUTED, false));
+        box.addView(Ui.gap(this, 2));
+        box.addView(Ui.tv(this, value, 13.5f, valueColor, true));
+        return box;
+    }
+
+    private LinearLayout legendDot(int color, String text) {
+        LinearLayout r = Ui.row(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(this);
+        dot.setBackground(Ui.box(color, 99, 0, 0));
+        LinearLayout.LayoutParams dpDot = new LinearLayout.LayoutParams(Ui.dp(8), Ui.dp(8));
+        dpDot.setMargins(0, 0, Ui.dp(4), 0);
+        r.addView(dot, dpDot);
+        r.addView(Ui.tv(this, text, 11f, Ui.MUTED, false));
+        return r;
+    }
+
+    private void jumpToMyLocation() {
+        if (!TrackService.hasLocationPermission(this)) {
+            toggleTracking();
+            return;
+        }
+        if (!TrackService.isAnyProviderEnabled(this)) {
+            Ui.toast(this, "فعّل زر الموقع (GPS) في إعدادات الموبايل الأول");
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+            } catch (Throwable ignored) {
+                // Settings unavailable.
+            }
+            return;
+        }
+        TrackService.seedLastKnownLocation(this);
+        double lat = TrackService.liveLat;
+        double lon = TrackService.liveLon;
+        if (lat == 0 && lon == 0) {
+            Db.Point lp = db.lastPoint();
+            if (lp != null) {
+                lat = lp.lat;
+                lon = lp.lon;
+            }
+        }
+        if (lat != 0 || lon != 0) {
+            mapView.setLive(lat, lon, true);
+            mapView.centerOnLive();
+            Ui.toast(this, "تم التمركز على موقعك ✓");
+            return;
+        }
+        if (!TrackService.running) {
+            TrackService.start(this);
+        }
+        Ui.toast(this, "جاري تحديد موقعك… انتظر لحظة في مكان مكشوف");
     }
 
     private void fillCacheRow() {

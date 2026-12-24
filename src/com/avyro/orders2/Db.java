@@ -738,11 +738,11 @@ final class Db extends SQLiteOpenHelper {
                     s.stopMs += dt;
                 }
             }
-            if (curSpd > s.maxSpd && curSpd <= 160.0) {
-                s.maxSpd = curSpd;
-                s.maxTs = cur.ts;
-            }
             if (curSpd >= MIN_MOVE_KMH && curSpd <= 160.0) {
+                if (curSpd > s.maxSpd) {
+                    s.maxSpd = curSpd;
+                    s.maxTs = cur.ts;
+                }
                 if (curSpd < minMove) {
                     minMove = curSpd;
                 }

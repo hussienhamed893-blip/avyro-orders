@@ -20,7 +20,7 @@ if [ -z "$JAR" ]; then
 fi
 APP=$(cd "$(dirname "$0")" && pwd)
 OUT=$APP/out
-NAME=Orders2-v4.0.apk
+NAME=Orders2-v4.1.apk
 KS_FILE=${KS_FILE:-/workspace/avyro/keys/release.jks}
 
 if [ -z "$KS_PASS" ] && [ -s /workspace/avyro/keys/ks.env ]; then
@@ -40,7 +40,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" \
   --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" \
   --min-sdk-version 29 --target-sdk-version 34 \
-  --version-code 31 --version-name 4.0 --auto-add-overlay "$OUT/res.zip"
+  --version-code 32 --version-name 4.1 --auto-add-overlay "$OUT/res.zip"
 
 find "$APP/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -Xlint:all -encoding UTF-8 -source 1.8 -target 1.8 \

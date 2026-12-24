@@ -99,8 +99,62 @@ public class TrackService extends Service implements LocationListener {
         }
         running = true;
         Prefs.setTrackingActive(this, true);
+        seedLastKnownLocation(this);
         startUpdates();
         return START_STICKY;
+    }
+
+    /** Populates liveLat/liveLon immediately from cached GPS/Network fix without inflating km. */
+    static boolean seedLastKnownLocation(Context c) {
+        if (!hasLocationPermission(c)) {
+            return false;
+        }
+        try {
+            LocationManager m = (LocationManager) c.getSystemService(LOCATION_SERVICE);
+            if (m == null) {
+                return false;
+            }
+            Location best = null;
+            String[] providers = {LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER};
+            for (String p : providers) {
+                try {
+                    if (!m.isProviderEnabled(p)) {
+                        continue;
+                    }
+                    Location l = m.getLastKnownLocation(p);
+                    if (l == null) {
+                        continue;
+                    }
+                    if (best == null || l.getTime() > best.getTime()) {
+                        best = l;
+                    }
+                } catch (Throwable ignored) {
+                    // Provider unavailable.
+                }
+            }
+            if (best != null && (best.getLatitude() != 0 || best.getLongitude() != 0)) {
+                liveLat = best.getLatitude();
+                liveLon = best.getLongitude();
+                lastFixTs = best.getTime();
+                Prefs.setLastMapCenter(c, liveLat, liveLon);
+                return true;
+            }
+        } catch (Throwable ignored) {
+            // Permission or location unavailable.
+        }
+        return false;
+    }
+
+    static boolean isAnyProviderEnabled(Context c) {
+        try {
+            LocationManager m = (LocationManager) c.getSystemService(LOCATION_SERVICE);
+            if (m == null) return false;
+            return m.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                    || m.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     private void startUpdates() {
@@ -112,8 +166,10 @@ public class TrackService extends Service implements LocationListener {
             // Battery-saving GPS sampling: 5s / 15m when moving.
             if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 15f, this);
-            } else if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 15000L, 40f, this);
+            }
+            // Light network fallback helps locate the user immediately indoors until GPS locks.
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 20000L, 50f, this);
             }
         } catch (SecurityException ignored) {
             stopSelf();
@@ -127,14 +183,30 @@ public class TrackService extends Service implements LocationListener {
         if (loc == null) {
             return;
         }
-        // Smart GPS filter (#4): drop weak indoor fixes / network jumps.
         float acc = loc.hasAccuracy() ? loc.getAccuracy() : 999f;
-        if (acc <= 0f || acc > 35f) {
-            return;
-        }
         long ts = loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis();
         double lat = loc.getLatitude();
         double lon = loc.getLongitude();
+
+        // Allow coarse fix (up to 150m) just to place the blue dot & center the map indoors.
+        boolean isNetwork = LocationManager.NETWORK_PROVIDER.equals(loc.getProvider());
+        if (acc > 0f && acc <= 150f && (lat != 0 || lon != 0)) {
+            if (!isNetwork || lastFixTs == 0 || (ts - lastFixTs > 30000L)) {
+                liveLat = lat;
+                liveLon = lon;
+                lastFixTs = ts;
+                Prefs.setLastMapCenter(this, lat, lon);
+            }
+        }
+
+        // Strict GPS filter (#4): only high-accuracy GPS fixes count toward km, speed, and route.
+        if (isNetwork || acc <= 0f || acc > 35f) {
+            if (ts - lastNotifTs >= 6000L) {
+                lastNotifTs = ts;
+                updateNotification(liveLat, liveLon);
+            }
+            return;
+        }
 
         String today = Shift.today();
         if (!today.equals(lastDay)) {
@@ -173,12 +245,12 @@ public class TrackService extends Service implements LocationListener {
             }
         }
 
-        if (speedKmh > 160.0) {
+        if (speedKmh > 160.0 || speedKmh < Db.MIN_MOVE_KMH) {
             speedKmh = 0;
         }
         liveLat = lat;
         liveLon = lon;
-        liveSpeedKmh = speedKmh < Db.MIN_MOVE_KMH ? 0 : Db.r2(speedKmh);
+        liveSpeedKmh = Db.r2(speedKmh);
         lastFixTs = ts;
         Prefs.setLastMapCenter(this, lat, lon);
 
