@@ -1,33 +1,34 @@
 #!/bin/bash
 # Builds one signed APK with the Android SDK tools directly: no Gradle, no network.
 set -e
-JAVA_HOME=${JAVA_HOME:-/tmp/sdk_tmp/jdk-17.0.21.1+2}
+JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}
 if [ -z "$BT" ]; then
   if [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
     BT="$ANDROID_HOME/build-tools/35.0.0"
   elif [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/build-tools/34.0.0" ]; then
     BT="$ANDROID_HOME/build-tools/34.0.0"
   else
-    BT=/tmp/sdk_tmp/android-14
+    BT=/opt/android-sdk/build-tools/35.0.0
   fi
 fi
 if [ -z "$JAR" ]; then
   if [ -n "$ANDROID_HOME" ] && [ -f "$ANDROID_HOME/platforms/android-34/android.jar" ]; then
     JAR="$ANDROID_HOME/platforms/android-34/android.jar"
   else
-    JAR=/tmp/sdk_tmp/android-34/android.jar
+    JAR=/opt/android-sdk/platforms/android-34/android.jar
   fi
 fi
 APP=$(cd "$(dirname "$0")" && pwd)
 OUT=$APP/out
-NAME=Orders2-v4.2.apk
-KS_FILE=${KS_FILE:-/workspace/avyro/keys/release.jks}
+NAME=Orders2-v4.3.apk
+KS_DIR=/home/antigravity/orders2-release-keys
+KS_FILE=${KS_FILE:-$KS_DIR/release.jks}
 
-if [ -z "$KS_PASS" ] && [ -s /workspace/avyro/keys/ks.env ]; then
-  KS_PASS=$(cat /workspace/avyro/keys/ks.env)
+if [ -z "$KS_PASS" ] && [ -s "$KS_DIR/ks.env" ]; then
+  KS_PASS=$(cat "$KS_DIR/ks.env")
 fi
 if [ -z "$KS_PASS" ]; then
-  echo "KS_PASS is not set and /workspace/avyro/keys/ks.env is missing." >&2
+  echo "KS_PASS is not set and $KS_DIR/ks.env is missing." >&2
   exit 2
 fi
 export KS_PASS
@@ -40,7 +41,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" \
   --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" \
   --min-sdk-version 29 --target-sdk-version 34 \
-  --version-code 33 --version-name 4.2 --auto-add-overlay "$OUT/res.zip"
+  --version-code 34 --version-name 4.3 --auto-add-overlay "$OUT/res.zip"
 
 find "$APP/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -Xlint:all -encoding UTF-8 -source 1.8 -target 1.8 \
