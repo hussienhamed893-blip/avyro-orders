@@ -90,8 +90,8 @@ final class Db extends SQLiteOpenHelper {
             sales = r2(sales);
             discount = r2(discount);
             fee = r2(fee);
-            net = r2(Math.max(0, sales - discount) - fee);
-            cash = r2(net - visa);
+            net = r2(sales - fee);
+            cash = r2(net - discount - visa);
         }
     }
 
@@ -701,8 +701,8 @@ final class Db extends SQLiteOpenHelper {
             m.discount += disc;
             m.fee += fee;
             double payable = Math.max(0, total - disc);
-            if (payable > m.bestTotal) {
-                m.bestTotal = payable;
+            if (total > m.bestTotal) {
+                m.bestTotal = total;
                 m.bestCount = n;
                 m.bestDay = day;
             }
@@ -711,7 +711,7 @@ final class Db extends SQLiteOpenHelper {
         m.sales = r2(m.sales);
         m.discount = r2(m.discount);
         m.fee = r2(m.fee);
-        m.net = r2(Math.max(0, m.sales - m.discount) - m.fee);
+        m.net = r2(m.sales - m.fee);
         m.bestTotal = r2(m.bestTotal);
         return m;
     }

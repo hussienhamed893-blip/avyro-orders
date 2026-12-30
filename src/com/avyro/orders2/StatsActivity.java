@@ -85,7 +85,7 @@ public class StatsActivity extends Activity {
         card.addView(Ui.divider(this));
         card.addView(Ui.line(this, "المبيعات", Ui.eg(m.sales), Ui.INK, false));
         if (m.discount > 0) {
-            card.addView(Ui.line(this, "خصومات (بروموكود)", Ui.eg(-m.discount), Ui.CASH, true));
+            card.addView(Ui.line(this, "بروموكود (يتسوّى مع المطعم)", Ui.eg(m.discount), Ui.CASH, true));
         }
         card.addView(Ui.line(this, "التوصيل", Ui.eg(m.fee), Ui.DANGER, false));
         card.addView(Ui.line(this, "المطلوب للمطعم", Ui.eg(m.net), Ui.GREEN, true));

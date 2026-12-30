@@ -98,7 +98,7 @@ public class DayActivity extends Activity {
         sum.addView(r2);
         if (totals.discount > 0) {
             sum.addView(Ui.gap(this, 6));
-            sum.addView(Ui.line(this, "إجمالي الخصومات (بروموكود)", Ui.eg(-totals.discount), Ui.CASH, true));
+            sum.addView(Ui.line(this, "بروموكود (يتسوّى مع المطعم)", Ui.eg(totals.discount), Ui.CASH, true));
         }
         root.addView(sum);
 
@@ -112,7 +112,7 @@ public class DayActivity extends Activity {
                 card.addView(Ui.tv(this, k.label.length() > 0 ? k.label
                         : "تقفيلة الساعة " + Shift.time(k.at), 13.5f, Ui.GREEN, true));
                 String sub = k.n + " أوردر • المستحق للمطاعم " + Ui.eg(k.net)
-                        + (k.discount > 0 ? " • خصومات " + Ui.eg(k.discount) : "");
+                        + (k.discount > 0 ? " • بروموكود " + Ui.eg(k.discount) : "");
                 card.addView(Ui.tv(this, sub, 12f, Ui.GREEN, false));
                 root.addView(card);
                 if (i + 1 < closings.size()) {

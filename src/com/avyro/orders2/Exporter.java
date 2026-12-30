@@ -38,7 +38,7 @@ final class Exporter {
         Db db = Db.get(c);
         StringBuilder sb = new StringBuilder();
         sb.append("الأوردرات\n");
-        sb.append("التاريخ,اليوم,بداية الشفت,الوقت,المطعم,رقم الأوردر,الإجمالي,الخصم,المطلوب من العميل,التوصيل,المنطقة,الدفع,الصافي,ملاحظة\n");
+        sb.append("التاريخ,اليوم,بداية الشفت,الوقت,المطعم,رقم الأوردر,الإجمالي,الخصم,المطلوب من العميل,التوصيل,المنطقة,الدفع,المطلوب للمطعم,ملاحظة\n");
         List<Db.Order> orders = db.allOrders();
         Db.Totals all = new Db.Totals();
         for (Db.Order o : orders) {
@@ -55,17 +55,17 @@ final class Exporter {
             sb.append(n(o.fee)).append(',');
             sb.append(o.zone > 0 ? String.valueOf(o.zone) : "").append(',');
             sb.append(o.visa ? "فيزا" : "كاش").append(',');
-            sb.append(n(o.payable() - o.fee)).append(',');
+            sb.append(n(o.total - o.fee)).append(',');
             sb.append(q(o.note)).append('\n');
         }
         all.finish();
         sb.append("\nالإجمالي\n");
         sb.append(",,عدد الأوردرات,").append(all.n).append(",,,,,,,,,,\n");
         sb.append(",,المبيعات المطبوعة,").append(n(all.sales)).append(",,,,,,,,,,\n");
-        sb.append(",,الخصومات (بروموكود),").append(n(all.discount)).append(",,,,,,,,,,\n");
+        sb.append(",,بروموكود (يتسوّى مع المطعم),").append(n(all.discount)).append(",,,,,,,,,,\n");
         sb.append(",,التوصيل,").append(n(all.fee)).append(",,,,,,,,,,\n");
         sb.append(",,الفيزا,").append(n(all.visa)).append(",,,,,,,,,,\n");
-        sb.append(",,الكاش,").append(n(all.cash)).append(",,,,,,,,,,\n");
+        sb.append(",,الكاش في إيدك,").append(n(all.cash)).append(",,,,,,,,,,\n");
         sb.append(",,المطلوب للمطعم,").append(n(all.net)).append(",,,,,,,,,,\n");
 
         sb.append("\nالتقفيلات\n");

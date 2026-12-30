@@ -476,7 +476,7 @@ public class MainActivity extends Activity {
                 card.addView(Ui.line(this, "إجمالي المبيعات", Ui.eg(all.sales), Ui.MUTED, Ui.INK, false));
             }
             if (all.discount > 0) {
-                card.addView(Ui.line(this, "خصومات (بروموكود)", Ui.eg(-all.discount), Ui.CASH, Ui.CASH, true));
+                card.addView(Ui.line(this, "بروموكود (يتسوّى مع المطعم)", Ui.eg(all.discount), Ui.CASH, Ui.CASH, true));
             }
             if (Prefs.counts(this)) {
                 card.addView(Ui.line(this, "صافي الشفت", Ui.eg(all.net), Ui.MUTED, Ui.INK, false));
@@ -655,7 +655,12 @@ public class MainActivity extends Activity {
         inner.addView(r2);
         if (t.discount > 0) {
             inner.addView(Ui.gap(this, 6));
-            inner.addView(Ui.tile(this, "خصم بروموكود (مش عليك)", "−" + Ui.eg(t.discount), Ui.CASH));
+            inner.addView(Ui.tile(this, "بروموكود (تأخده من المطعم بليل)", Ui.eg(t.discount), Ui.CASH));
+            inner.addView(Ui.gap(this, 4));
+            String rec = "الحسبة: " + Ui.money(t.cash) + " كاش"
+                    + (t.visa > 0 ? " + " + Ui.money(t.visa) + " فيزا" : "")
+                    + " + " + Ui.money(t.discount) + " بروموكود = " + Ui.eg(t.net);
+            inner.addView(Ui.tv(this, rec, 11f, Ui.MUTED, false));
         }
 
         inner.addView(Ui.gap(this, 10));
@@ -1098,7 +1103,8 @@ public class MainActivity extends Activity {
                 render(true);
                 Ui.toast(MainActivity.this,
                         dup ? "نفس الرقم متسجل النهاردة — راح لـ«المراجعة»"
-                                : (disc > 0 ? "اتحفظ ✓ • المطلوب من العميل " + Ui.eg(Db.r2(amount - disc)) : "اتحفظ ✓"));
+                                : (disc > 0 ? "اتحفظ ✓ • العميل يدفع " + Ui.eg(Db.r2(amount - disc))
+                                + " • بروموكود " + Ui.money(disc) + " يتسوّى بليل" : "اتحفظ ✓"));
             }
         });
         content.addView(saveBtn);
@@ -1255,7 +1261,7 @@ public class MainActivity extends Activity {
                 ? "الشفت مفيهوش أوردرات. هيقفل من غير تقفيلة."
                 : "هيحفظ تقفيلة الشفت بأرقامها: " + t.n + " أوردر، والمستحق للمطاعم "
                 + Ui.eg(t.net)
-                + (t.discount > 0 ? " (بعد خصم بروموكود " + Ui.eg(t.discount) + ")" : "")
+                + (t.discount > 0 ? " (منها بروموكود " + Ui.eg(t.discount) + " يتسوّى مع المطعم • كاش في إيدك " + Ui.eg(t.cash) + ")" : "")
                 + ".\nوبعدها الأرقام على الشاشة ترجع صفر، والشفت اللي بعده يبدأ فاضي.");
         b.setPositiveButton("تقفيل", new DialogInterface.OnClickListener() {
             @Override
@@ -1284,7 +1290,7 @@ public class MainActivity extends Activity {
         db.closeShift(shift.id, t, label);
         Exporter.backup(this);
         notice = "اتقفلت وحفظت التقفيلة ✓ — " + t.n + " أوردر، والمستحق للمطاعم " + Ui.eg(t.net)
-                + (t.discount > 0 ? " (خصومات بروموكود: " + Ui.eg(t.discount) + ")" : "")
+                + (t.discount > 0 ? " (بروموكود: " + Ui.eg(t.discount) + " • كاش في إيدك: " + Ui.eg(t.cash) + ")" : "")
                 + ". الأرقام رجعت صفر.";
         render(true);
     }

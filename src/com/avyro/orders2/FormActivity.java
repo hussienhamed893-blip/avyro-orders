@@ -194,8 +194,8 @@ public class FormActivity extends Activity {
                 payableHint.setText("تنبيه: الخصم أكبر من إجمالي الأوردر");
                 payableHint.setTextColor(Ui.DANGER);
             } else {
-                payableHint.setText("المطلوب من العميل: " + Ui.eg(Db.r2(amt - disc))
-                        + " (الخصم " + Ui.money(disc) + " مش بيتحسب عليك)");
+                payableHint.setText("العميل يدفع: " + Ui.eg(Db.r2(amt - disc))
+                        + " • الخصم " + Ui.money(disc) + " يتحسب ضمن المطلوب للمطعم (يتسوّى بليل)");
                 payableHint.setTextColor(Ui.CASH);
             }
             payableHint.setVisibility(View.VISIBLE);
@@ -391,7 +391,8 @@ public class FormActivity extends Activity {
         if (dup) {
             Ui.toast(this, "نفس رقم الأوردر متسجل النهاردة — راح لـ«المراجعة»");
         } else {
-            Ui.toast(this, disc > 0 ? "اتحفظ ✓ • المطلوب من العميل " + Ui.eg(Db.r2(amount - disc)) : "اتحفظ ✓");
+            Ui.toast(this, disc > 0 ? "اتحفظ ✓ • العميل يدفع " + Ui.eg(Db.r2(amount - disc))
+                    + " • بروموكود " + Ui.money(disc) + " يتسوّى بليل" : "اتحفظ ✓");
         }
         finish();
     }
