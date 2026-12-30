@@ -468,13 +468,20 @@ public class MainActivity extends Activity {
             card.addView(mixBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(6)));
         }
 
-        if (Prefs.counts(this)) {
+        if (all.discount > 0 || Prefs.counts(this)) {
             card.addView(Ui.gap(this, 10));
             card.addView(Ui.divider(this));
             card.addView(Ui.gap(this, 4));
-            card.addView(Ui.line(this, "إجمالي المبيعات", Ui.eg(all.sales), Ui.MUTED, Ui.INK, false));
-            card.addView(Ui.line(this, "صافي الشفت", Ui.eg(all.net), Ui.MUTED, Ui.INK, false));
-            card.addView(Ui.line(this, "عدد الأوردرات", String.valueOf(all.n), Ui.MUTED, Ui.INK, true));
+            if (Prefs.counts(this)) {
+                card.addView(Ui.line(this, "إجمالي المبيعات", Ui.eg(all.sales), Ui.MUTED, Ui.INK, false));
+            }
+            if (all.discount > 0) {
+                card.addView(Ui.line(this, "خصومات (بروموكود)", Ui.eg(-all.discount), Ui.CASH, Ui.CASH, true));
+            }
+            if (Prefs.counts(this)) {
+                card.addView(Ui.line(this, "صافي الشفت", Ui.eg(all.net), Ui.MUTED, Ui.INK, false));
+                card.addView(Ui.line(this, "عدد الأوردرات", String.valueOf(all.n), Ui.MUTED, Ui.INK, true));
+            }
         }
 
         // Integrated shift challenge bar with smooth animation
@@ -646,6 +653,10 @@ public class MainActivity extends Activity {
         r2.addView(Ui.tile(this, "التوصيل", Ui.money(t.fee), Ui.GREEN),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         inner.addView(r2);
+        if (t.discount > 0) {
+            inner.addView(Ui.gap(this, 6));
+            inner.addView(Ui.tile(this, "خصم بروموكود (مش عليك)", "−" + Ui.eg(t.discount), Ui.CASH));
+        }
 
         inner.addView(Ui.gap(this, 10));
         LinearLayout foot = Ui.row(this);
@@ -696,6 +707,7 @@ public class MainActivity extends Activity {
                     else if (filter[0] == 2 && o.shop == Db.SHOP_Z) shown.add(o);
                     else if (filter[0] == 3 && !o.visa) shown.add(o);
                     else if (filter[0] == 4 && o.visa) shown.add(o);
+                    else if (filter[0] == 5 && o.discount > 0) shown.add(o);
                 }
 
                 LinearLayout head = Ui.row(MainActivity.this);
@@ -724,8 +736,8 @@ public class MainActivity extends Activity {
                 HorizontalScrollView hsv = new HorizontalScrollView(MainActivity.this);
                 hsv.setHorizontalScrollBarEnabled(false);
                 LinearLayout chipRow = Ui.row(MainActivity.this);
-                String[] labels = {"الكل", Db.name(Db.SHOP_B), Db.name(Db.SHOP_Z), "كاش", "فيزا"};
-                int[] colors = {Ui.GREEN, Ui.GREEN, Ui.PURPLE, Ui.CASH, Ui.VISA};
+                String[] labels = {"الكل", Db.name(Db.SHOP_B), Db.name(Db.SHOP_Z), "كاش", "فيزا", "بخصم"};
+                int[] colors = {Ui.GREEN, Ui.GREEN, Ui.PURPLE, Ui.CASH, Ui.VISA, Ui.CASH};
                 for (int i = 0; i < labels.length; i++) {
                     final int idx = i;
                     boolean on = filter[0] == idx;
@@ -790,7 +802,8 @@ public class MainActivity extends Activity {
 
     private void askDeleteFromSheet(final Db.Order o, final Runnable onDone) {
         AlertDialog.Builder b = Ui.dialog(this, "تمسح الأوردر " + o.invoice + "؟");
-        b.setMessage(Db.name(o.shop) + " • " + Ui.eg(o.total));
+        b.setMessage(Db.name(o.shop) + " • " + Ui.eg(o.payable())
+                + (o.discount > 0 ? " (بعد خصم " + Ui.money(o.discount) + ")" : ""));
         b.setPositiveButton("امسح", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int w) {
@@ -924,6 +937,23 @@ public class MainActivity extends Activity {
         payCol.addView(payRow);
         feePayRow.addView(payCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
         content.addView(feePayRow);
+        content.addView(Ui.gap(this, 8));
+
+        // Optional promo code discount + short note row
+        LinearLayout discRow = Ui.row(this);
+        LinearLayout discCol = Ui.column(this);
+        discCol.addView(Ui.tv(this, "خصم بروموكود", 11.5f, Ui.CASH, true));
+        final EditText discEt = quickField("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        discCol.addView(discEt);
+        discRow.addView(discCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+        discRow.addView(Ui.hgap(this, 8));
+
+        LinearLayout noteCol = Ui.column(this);
+        noteCol.addView(Ui.tv(this, "ملاحظة (اختياري)", 11.5f, Ui.MUTED, true));
+        final EditText noteEt = quickField("مثال: خصم يكمل", InputType.TYPE_CLASS_TEXT);
+        noteCol.addView(noteEt);
+        discRow.addView(noteCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
+        content.addView(discRow);
         content.addView(Ui.gap(this, 14));
 
         final Runnable paintShops = new Runnable() {
@@ -1025,6 +1055,21 @@ public class MainActivity extends Activity {
                     Ui.toast(MainActivity.this, "اكتب إجمالي الأوردر");
                     return;
                 }
+                String rawDisc = discEt.getText().toString().trim();
+                if (rawDisc.startsWith("-") || rawDisc.startsWith("−")) {
+                    Ui.toast(MainActivity.this, "قيمة الخصم مش ينفع تكون سالبة");
+                    return;
+                }
+                double disc = 0;
+                try {
+                    String cd = Ui.cleanNumber(rawDisc);
+                    disc = cd.length() == 0 ? 0 : Double.parseDouble(cd);
+                } catch (Exception ignored) {
+                }
+                if (disc > amount) {
+                    Ui.toast(MainActivity.this, "الخصم مش ينفع يكون أكبر من إجمالي الأوردر");
+                    return;
+                }
                 String rawFee = feeEt.getText().toString().trim();
                 if (rawFee.startsWith("-") || rawFee.startsWith("−")) {
                     Ui.toast(MainActivity.this, "قيمة التوصيل مش ينفع تكون سالبة");
@@ -1037,21 +1082,23 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     delivery = 0;
                 }
+                String orderNote = noteEt.getText().toString().trim();
                 saveBtn.setEnabled(false);
                 long now = System.currentTimeMillis();
                 Db.ShiftRow open = db.openShift();
                 String day = open != null ? open.day : Shift.today();
                 boolean dup = db.looksDuplicate(shop[0], inv, day);
                 long shiftId = db.ensureShift();
-                db.addOrder(shiftId, shop[0], inv, amount, delivery, Math.max(0, zone[0] + 1),
-                        visa[0], now, dup ? Db.REVIEW : Db.NEW);
+                db.addOrder(shiftId, shop[0], inv, amount, disc, delivery, Math.max(0, zone[0] + 1),
+                        visa[0], now, dup ? Db.REVIEW : Db.NEW, orderNote);
                 Prefs.setShop(MainActivity.this, shop[0]);
                 if (ref[0] != null) ref[0].dismiss();
                 pulseNextShop = true;
                 lastToggledShop = shop[0];
                 render(true);
                 Ui.toast(MainActivity.this,
-                        dup ? "نفس الرقم متسجل النهاردة — راح لـ«المراجعة»" : "اتحفظ ✓");
+                        dup ? "نفس الرقم متسجل النهاردة — راح لـ«المراجعة»"
+                                : (disc > 0 ? "اتحفظ ✓ • المطلوب من العميل " + Ui.eg(Db.r2(amount - disc)) : "اتحفظ ✓"));
             }
         });
         content.addView(saveBtn);
@@ -1207,7 +1254,9 @@ public class MainActivity extends Activity {
         b.setMessage(t.n == 0
                 ? "الشفت مفيهوش أوردرات. هيقفل من غير تقفيلة."
                 : "هيحفظ تقفيلة الشفت بأرقامها: " + t.n + " أوردر، والمستحق للمطاعم "
-                + Ui.eg(t.net) + ".\nوبعدها الأرقام على الشاشة ترجع صفر، والشفت اللي بعده يبدأ فاضي.");
+                + Ui.eg(t.net)
+                + (t.discount > 0 ? " (بعد خصم بروموكود " + Ui.eg(t.discount) + ")" : "")
+                + ".\nوبعدها الأرقام على الشاشة ترجع صفر، والشفت اللي بعده يبدأ فاضي.");
         b.setPositiveButton("تقفيل", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int w) {
@@ -1235,6 +1284,7 @@ public class MainActivity extends Activity {
         db.closeShift(shift.id, t, label);
         Exporter.backup(this);
         notice = "اتقفلت وحفظت التقفيلة ✓ — " + t.n + " أوردر، والمستحق للمطاعم " + Ui.eg(t.net)
+                + (t.discount > 0 ? " (خصومات بروموكود: " + Ui.eg(t.discount) + ")" : "")
                 + ". الأرقام رجعت صفر.";
         render(true);
     }

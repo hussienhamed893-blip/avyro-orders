@@ -26,7 +26,10 @@ public class FormActivity extends Activity {
     private boolean visa;
     private EditText invoice;
     private EditText total;
+    private EditText discount;
+    private TextView payableHint;
     private EditText fee;
+    private EditText note;
     private TextView shopB;
     private TextView shopZ;
     private TextView payVisa;
@@ -91,9 +94,26 @@ public class FormActivity extends Activity {
         card.addView(invoice);
 
         card.addView(Ui.gap(this, 12));
-        card.addView(Ui.tv(this, "إجمالي الأوردر", 12f, Ui.MUTED, true));
+        card.addView(Ui.tv(this, "إجمالي الأوردر (المطبوع في الفاتورة)", 12f, Ui.MUTED, true));
         total = field("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         card.addView(total);
+
+        card.addView(Ui.gap(this, 12));
+        card.addView(Ui.tv(this, "خصم / بروموكود (اختياري)", 12f, Ui.CASH, true));
+        discount = field("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        card.addView(discount);
+        payableHint = Ui.tv(this, "", 12f, Ui.CASH, true);
+        payableHint.setPadding(0, Ui.dp(5), 0, 0);
+        payableHint.setVisibility(View.GONE);
+        card.addView(payableHint);
+
+        android.text.TextWatcher watcher = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) { updatePayableHint(); }
+        };
+        total.addTextChangedListener(watcher);
+        discount.addTextChangedListener(watcher);
 
         card.addView(Ui.gap(this, 12));
         card.addView(Ui.tv(this, "المنطقة", 12f, Ui.MUTED, true));
@@ -119,6 +139,11 @@ public class FormActivity extends Activity {
         pay.addView(Ui.hgap(this, 8));
         pay.addView(payCash, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(pay);
+
+        card.addView(Ui.gap(this, 12));
+        card.addView(Ui.tv(this, "ملاحظة (اختياري)", 12f, Ui.MUTED, true));
+        note = field("مثال: خصم يكمل", InputType.TYPE_CLASS_TEXT);
+        card.addView(note);
         root.addView(card);
 
         root.addView(Ui.gap(this, 18));
@@ -155,9 +180,37 @@ public class FormActivity extends Activity {
         if (existing != null) {
             fill(existing);
         }
+        updatePayableHint();
         drawShop();
         drawPay();
         drawZones();
+    }
+
+    private void updatePayableHint() {
+        double amt = parseNum(total.getText().toString());
+        double disc = parseNum(discount.getText().toString());
+        if (amt > 0 && disc > 0) {
+            if (disc > amt) {
+                payableHint.setText("تنبيه: الخصم أكبر من إجمالي الأوردر");
+                payableHint.setTextColor(Ui.DANGER);
+            } else {
+                payableHint.setText("المطلوب من العميل: " + Ui.eg(Db.r2(amt - disc))
+                        + " (الخصم " + Ui.money(disc) + " مش بيتحسب عليك)");
+                payableHint.setTextColor(Ui.CASH);
+            }
+            payableHint.setVisibility(View.VISIBLE);
+        } else {
+            payableHint.setVisibility(View.GONE);
+        }
+    }
+
+    private static double parseNum(String s) {
+        try {
+            String c = Ui.cleanNumber(s);
+            return c.length() == 0 ? 0 : Double.parseDouble(c);
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     /** Opens a saved order with its own values, so an edit starts from the truth. */
@@ -167,7 +220,9 @@ public class FormActivity extends Activity {
         zone = o.zone > 0 ? o.zone - 1 : -1;
         invoice.setText(o.invoice);
         total.setText(Ui.money(o.total));
+        discount.setText(o.discount > 0 ? Ui.money(o.discount) : "");
         fee.setText(Ui.money(o.fee));
+        note.setText(o.note == null ? "" : o.note);
     }
 
     private TextView tab(String text) {
@@ -295,21 +350,26 @@ public class FormActivity extends Activity {
             Ui.toast(this, "اكتب إجمالي الأوردر");
             return;
         }
+        String rawDisc = discount.getText().toString().trim();
+        if (rawDisc.startsWith("-") || rawDisc.startsWith("−")) {
+            Ui.toast(this, "قيمة الخصم مش ينفع تكون سالبة");
+            return;
+        }
+        double disc = parseNum(rawDisc);
+        if (disc > amount) {
+            Ui.toast(this, "الخصم مش ينفع يكون أكبر من إجمالي الأوردر");
+            return;
+        }
         String rawFee = fee.getText().toString().trim();
         if (rawFee.startsWith("-") || rawFee.startsWith("−")) {
             Ui.toast(this, "قيمة التوصيل مش ينفع تكون سالبة");
             return;
         }
-        double delivery;
-        try {
-            String cleanedFee = Ui.cleanNumber(rawFee);
-            delivery = cleanedFee.length() == 0 ? 0 : Double.parseDouble(cleanedFee);
-        } catch (Exception e) {
-            delivery = 0;
-        }
+        double delivery = parseNum(rawFee);
+        String orderNote = note.getText().toString().trim();
         if (editing > 0) {
             saveButton.setEnabled(false);
-            if (db.updateOrder(editing, shop, inv, amount, delivery, Math.max(0, zone + 1), visa)) {
+            if (db.updateOrder(editing, shop, inv, amount, disc, delivery, Math.max(0, zone + 1), visa, orderNote)) {
                 Prefs.setShop(this, shop);
                 Ui.toast(this, "اتعدل ✓");
                 finish();
@@ -325,12 +385,13 @@ public class FormActivity extends Activity {
         String day = open != null ? open.day : Shift.today();
         boolean dup = db.looksDuplicate(shop, inv, day);
         long shift = db.ensureShift();
-        db.addOrder(shift, shop, inv, amount, delivery, Math.max(0, zone + 1), visa, now, dup ? Db.REVIEW : Db.NEW);
+        db.addOrder(shift, shop, inv, amount, disc, delivery, Math.max(0, zone + 1), visa, now,
+                dup ? Db.REVIEW : Db.NEW, orderNote);
         Prefs.setShop(this, shop);
         if (dup) {
             Ui.toast(this, "نفس رقم الأوردر متسجل النهاردة — راح لـ«المراجعة»");
         } else {
-            Ui.toast(this, "اتحفظ ✓");
+            Ui.toast(this, disc > 0 ? "اتحفظ ✓ • المطلوب من العميل " + Ui.eg(Db.r2(amount - disc)) : "اتحفظ ✓");
         }
         finish();
     }

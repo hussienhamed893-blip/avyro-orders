@@ -305,7 +305,15 @@ final class Ui {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(tv(c, Db.name(o.shop) + " • " + o.invoice, 14f, shopColor(o.shop), true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(tv(c, eg(o.total), 14.5f, INK, true));
+        if (o.discount > 0) {
+            TextView orig = tv(c, money(o.total), 11.5f, MUTED, false);
+            orig.setPaintFlags(orig.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            head.addView(orig);
+            head.addView(hgap(c, 6));
+            head.addView(tv(c, eg(o.payable()), 14.5f, INK, true));
+        } else {
+            head.addView(tv(c, eg(o.total), 14.5f, INK, true));
+        }
         inner.addView(head);
         inner.addView(gap(c, 5));
 
@@ -322,11 +330,22 @@ final class Ui {
         bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottom.addView(tv(c, sub.toString(), 11.5f, MUTED, false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (o.discount > 0) {
+            TextView dBadge = tv(c, "خصم " + money(o.discount), 10.5f, CASH, true);
+            dBadge.setBackground(box(CASH_SOFT, 8, 0, 0));
+            dBadge.setPadding(dp(7), dp(3), dp(7), dp(3));
+            bottom.addView(dBadge);
+            bottom.addView(hgap(c, 5));
+        }
         TextView badge = tv(c, o.visa ? "فيزا" : "كاش", 11.5f, o.visa ? VISA : CASH, true);
         badge.setBackground(box(o.visa ? VISA_SOFT : CASH_SOFT, 8, 0, 0));
         badge.setPadding(dp(10), dp(3), dp(10), dp(3));
         bottom.addView(badge);
         inner.addView(bottom);
+        if (o.note != null && o.note.trim().length() > 0) {
+            inner.addView(gap(c, 4));
+            inner.addView(tv(c, "ملاحظة: " + o.note.trim(), 11.2f, CASH, false));
+        }
 
         wrap.addView(inner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return wrap;

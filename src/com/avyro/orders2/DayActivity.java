@@ -22,6 +22,7 @@ public class DayActivity extends Activity {
     private static final int F_BUN = 2;
     private static final int F_CASH = 3;
     private static final int F_VISA = 4;
+    private static final int F_DISC = 5;
 
     private Db db;
     private LinearLayout root;
@@ -95,6 +96,10 @@ public class DayActivity extends Activity {
         r2.addView(Ui.tile(this, "التوصيل", Ui.money(totals.fee), Ui.GREEN),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         sum.addView(r2);
+        if (totals.discount > 0) {
+            sum.addView(Ui.gap(this, 6));
+            sum.addView(Ui.line(this, "إجمالي الخصومات (بروموكود)", Ui.eg(-totals.discount), Ui.CASH, true));
+        }
         root.addView(sum);
 
         List<Db.Closing> closings = db.closingsOfDay(day);
@@ -106,7 +111,9 @@ public class DayActivity extends Activity {
                 card.setBackground(Ui.box(Ui.GREEN_SOFT, 18, 0, 0));
                 card.addView(Ui.tv(this, k.label.length() > 0 ? k.label
                         : "تقفيلة الساعة " + Shift.time(k.at), 13.5f, Ui.GREEN, true));
-                card.addView(Ui.tv(this, k.n + " أوردر • المستحق للمطاعم " + Ui.eg(k.net), 12f, Ui.GREEN, false));
+                String sub = k.n + " أوردر • المستحق للمطاعم " + Ui.eg(k.net)
+                        + (k.discount > 0 ? " • خصومات " + Ui.eg(k.discount) : "");
+                card.addView(Ui.tv(this, sub, 12f, Ui.GREEN, false));
                 root.addView(card);
                 if (i + 1 < closings.size()) {
                     root.addView(Ui.gap(this, 8));
@@ -158,7 +165,7 @@ public class DayActivity extends Activity {
         HorizontalScrollView hsv = new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout row = Ui.row(this);
-        int[] ids = {F_ALL, F_BENINO, F_BUN, F_CASH, F_VISA};
+        int[] ids = {F_ALL, F_BENINO, F_BUN, F_CASH, F_VISA, F_DISC};
         for (int i = 0; i < ids.length; i++) {
             final int id = ids[i];
             boolean on = filter == id;
@@ -193,12 +200,13 @@ public class DayActivity extends Activity {
         if (f == F_BUN) return Db.name(Db.SHOP_Z);
         if (f == F_CASH) return "كاش";
         if (f == F_VISA) return "فيزا";
+        if (f == F_DISC) return "بخصم";
         return "الكل";
     }
 
     private int filterColor(int f) {
         if (f == F_BUN) return Ui.PURPLE;
-        if (f == F_CASH) return Ui.CASH;
+        if (f == F_CASH || f == F_DISC) return Ui.CASH;
         if (f == F_VISA) return Ui.VISA;
         return Ui.GREEN;
     }
@@ -213,6 +221,7 @@ public class DayActivity extends Activity {
             else if (filter == F_BUN && o.shop == Db.SHOP_Z) out.add(o);
             else if (filter == F_CASH && !o.visa) out.add(o);
             else if (filter == F_VISA && o.visa) out.add(o);
+            else if (filter == F_DISC && o.discount > 0) out.add(o);
         }
         return out;
     }
@@ -220,8 +229,10 @@ public class DayActivity extends Activity {
     /** A wrong order can go: he is the one who knows it is wrong. */
     private void askDelete(final Db.Order o) {
         android.app.AlertDialog.Builder b = Ui.dialog(this, "تمسح الأوردر " + o.invoice + "؟");
-        b.setMessage(Db.name(o.shop) + " • " + Ui.eg(o.total)
-                + "\nهيتمسح من التطبيق خالص، وأرقام اليوم هتتعدل.");
+        String msg = Db.name(o.shop) + " • " + Ui.eg(o.payable())
+                + (o.discount > 0 ? " (بعد خصم " + Ui.money(o.discount) + ")" : "")
+                + "\nهيتمسح من التطبيق خالص، وأرقام اليوم هتتعدل.";
+        b.setMessage(msg);
         b.setPositiveButton("امسح", new android.content.DialogInterface.OnClickListener() {
             @Override
             public void onClick(android.content.DialogInterface d, int w) {
