@@ -19,13 +19,13 @@ public class CalendarActivity extends Activity {
     private LinearLayout root;
     private int year;
     private int month;
-    private boolean lastLight;
+    private String lastTheme = "";
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Ui.styleActivity(this);
-        lastLight = Ui.isLight();
+        lastTheme = Ui.currentTheme();
         db = Db.get(this);
         int[] ym = Shift.now();
         year = ym[0];
@@ -48,7 +48,7 @@ public class CalendarActivity extends Activity {
     protected void onResume() {
         super.onResume();
         Ui.styleActivity(this);
-        if (lastLight != Ui.isLight()) {
+        if (!lastTheme.equals(Ui.currentTheme())) {
             recreate();
             return;
         }

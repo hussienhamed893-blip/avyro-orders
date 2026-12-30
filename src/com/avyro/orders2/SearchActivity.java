@@ -24,13 +24,13 @@ public class SearchActivity extends Activity {
     private LinearLayout results;
     private FrameLayout snackHost;
     private EditText box;
-    private boolean lastLight;
+    private String lastTheme = "";
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Ui.styleActivity(this);
-        lastLight = Ui.isLight();
+        lastTheme = Ui.currentTheme();
         db = Db.get(this);
 
         LinearLayout shell = Ui.column(this);
@@ -71,7 +71,7 @@ public class SearchActivity extends Activity {
     protected void onResume() {
         super.onResume();
         Ui.styleActivity(this);
-        if (lastLight != Ui.isLight()) {
+        if (!lastTheme.equals(Ui.currentTheme())) {
             recreate();
             return;
         }

@@ -56,12 +56,18 @@ final class Prefs {
         p(c).edit().putInt("shop", shop).apply();
     }
 
-    /** "dark" = Obsidian Calm (default), "light" = Daylight high-contrast. */
+    /** "indigo" (default), "oled", "amber", or "light". Legacy "dark" maps to "indigo". */
     static String theme(Context c) {
-        return p(c).getString("theme", "dark");
+        String t = p(c).getString("theme", "indigo");
+        if ("oled".equals(t) || "amber".equals(t) || "light".equals(t) || "indigo".equals(t)) {
+            return t;
+        }
+        return "indigo";
     }
 
     static void setTheme(Context c, String mode) {
-        p(c).edit().putString("theme", "light".equals(mode) ? "light" : "dark").apply();
+        String clean = ("oled".equals(mode) || "amber".equals(mode) || "light".equals(mode))
+                ? mode : "indigo";
+        p(c).edit().putString("theme", clean).apply();
     }
 }

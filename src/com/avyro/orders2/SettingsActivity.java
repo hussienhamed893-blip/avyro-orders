@@ -71,33 +71,60 @@ public class SettingsActivity extends Activity {
         root.addView(Ui.gap(this, 14));
 
         LinearLayout themeCard = Ui.card(this);
-        themeCard.addView(Ui.tv(this, "المظهر", 12f, Ui.MUTED, true));
-        themeCard.addView(Ui.gap(this, 8));
-        LinearLayout themeRow = Ui.row(this);
-        String[] themeLabels = {"ليل هادي", "نهاري (تحت الشمس)"};
-        String[] themeValues = {"dark", "light"};
-        for (int i = 0; i < themeLabels.length; i++) {
-            final String mode = themeValues[i];
-            boolean on = Prefs.theme(this).equals(mode);
-            TextView chip = Ui.pill(this, themeLabels[i], on ? Ui.GREEN : Ui.PANEL,
-                    on ? Ui.ON_ACCENT : Ui.INK, 12.5f);
-            chip.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (!Prefs.theme(SettingsActivity.this).equals(mode)) {
-                        Prefs.setTheme(SettingsActivity.this, mode);
-                        Ui.applyTheme(SettingsActivity.this);
-                        recreate();
+        themeCard.addView(Ui.tv(this, "التصميم والألوان", 12.5f, Ui.MUTED, true));
+        themeCard.addView(Ui.gap(this, 10));
+        String[][] themes = {
+                {"indigo", "الفخامة البنكية", "كحلي + نيلي"},
+                {"oled", "OLED زمردي", "أسود نقي"},
+                {"amber", "العنبري الدافئ", "أريح بالليل"},
+                {"light", "النهاري اللؤلؤي", "تحت الشمس"}
+        };
+        String curTheme = Prefs.theme(this);
+        for (int r = 0; r < 2; r++) {
+            if (r > 0) themeCard.addView(Ui.gap(this, 8));
+            LinearLayout trow = Ui.row(this);
+            for (int c = 0; c < 2; c++) {
+                int idx = r * 2 + c;
+                final String mode = themes[idx][0];
+                boolean on = curTheme.equals(mode);
+                if (c > 0) trow.addView(Ui.hgap(this, 8));
+
+                LinearLayout tile = Ui.row(this);
+                tile.setGravity(Gravity.CENTER_VERTICAL);
+                tile.setBackground(Ui.ripple(on ? Ui.ACCENT_SOFT : Ui.PANEL, 14,
+                        on ? Ui.ACCENT : Ui.LINE, on ? 1.5f : Ui.CARD_STROKE));
+                tile.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+                tile.setClickable(true);
+
+                FrameLayout swatch = new FrameLayout(this);
+                swatch.setBackground(Ui.box(Ui.themePreviewBg(mode), 99, Ui.LINE, 1));
+                View innerDot = new View(this);
+                innerDot.setBackground(Ui.box(Ui.themePreviewAccent(mode), 99, 0, 0));
+                FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(Ui.dp(12), Ui.dp(12));
+                dp.gravity = Gravity.CENTER;
+                swatch.addView(innerDot, dp);
+                tile.addView(swatch, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
+                tile.addView(Ui.hgap(this, 8));
+
+                LinearLayout txt = Ui.column(this);
+                txt.addView(Ui.tv(this, themes[idx][1], 12.5f, on ? Ui.ACCENT : Ui.INK, true));
+                txt.addView(Ui.tv(this, themes[idx][2], 10.5f, Ui.MUTED, false));
+                tile.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                tile.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (!Prefs.theme(SettingsActivity.this).equals(mode)) {
+                            Prefs.setTheme(SettingsActivity.this, mode);
+                            Ui.applyTheme(SettingsActivity.this);
+                            recreate();
+                        }
                     }
-                }
-            });
-            themeRow.addView(chip, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (i == 0) {
-                themeRow.addView(Ui.hgap(this, 8));
+                });
+                trow.addView(tile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             }
+            themeCard.addView(trow);
         }
-        themeCard.addView(themeRow);
         root.addView(themeCard);
 
         root.addView(Ui.gap(this, 12));
@@ -130,7 +157,7 @@ public class SettingsActivity extends Activity {
         target.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
         tRow.addView(target, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tRow.addView(Ui.hgap(this, 8));
-        TextView saveTarget = Ui.button(this, "حفظ", Ui.GREEN, Ui.ON_ACCENT, 14f);
+        TextView saveTarget = Ui.button(this, "حفظ", Ui.ACCENT, Ui.ON_ACCENT, 14f);
         saveTarget.setPadding(Ui.dp(18), Ui.dp(11), Ui.dp(18), Ui.dp(11));
         saveTarget.setOnClickListener(new View.OnClickListener() {
             @Override

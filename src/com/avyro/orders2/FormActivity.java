@@ -205,7 +205,7 @@ public class FormActivity extends Activity {
         paidByCustomer.addTextChangedListener(watcher);
 
         root.addView(Ui.gap(this, 16));
-        saveButton = Ui.button(this, editing > 0 ? "حفظ التعديل" : "حفظ الأوردر", Ui.GREEN, Ui.ON_ACCENT, 17f);
+        saveButton = Ui.button(this, editing > 0 ? "حفظ التعديل" : "حفظ الأوردر", Ui.ACCENT, Ui.ON_ACCENT, 17f);
         saveButton.setPadding(Ui.dp(16), Ui.dp(15), Ui.dp(16), Ui.dp(15));
         saveButton.setOnClickListener(new View.OnClickListener() {
             @Override

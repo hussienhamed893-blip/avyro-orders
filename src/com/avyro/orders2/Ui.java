@@ -51,29 +51,33 @@ import java.util.Set;
  */
 final class Ui {
 
-    static int BG = 0xFF0E1217;
-    static int CARD = 0xFF161C24;
-    static int PANEL = 0xFF1D2530;
-    static int FIELD = 0xFF1D2530;
-    static int INK = 0xFFEEF2F6;
+    static int BG = 0xFF080B12;
+    static int CARD = 0xFF121826;
+    static int PANEL = 0xFF1A2234;
+    static int FIELD = 0xFF1A2234;
+    static int INK = 0xFFF8FAFC;
     static int MUTED = 0xFF94A3B8;
-    static int LINE = 0xFF26303D;
-    static int GREEN = 0xFF56B89A;
-    static int GREEN_SOFT = 0xFF162B28;
-    static int PURPLE = 0xFF9E8CFA;
-    static int PURPLE_SOFT = 0xFF211E36;
-    static int DANGER = 0xFFE07A7A;
-    static int DANGER_SOFT = 0xFF2D1C20;
-    static int WARN = 0xFFE5BD67;
-    static int WARN_SOFT = 0xFF2B2418;
-    static int INFO = 0xFF79A8E8;
-    static int VISA = 0xFF5CC8E0;
-    static int VISA_SOFT = 0xFF142B35;
-    static int CASH = 0xFFE8A86B;
-    static int CASH_SOFT = 0xFF2C221A;
-    static int ON_ACCENT = 0xFF071712;
-    static int RIPPLE = 0x26FFFFFF;
+    static int LINE = 0xFF232E45;
+    static int ACCENT = 0xFF6366F1;
+    static int ACCENT_SOFT = 0xFF1E2248;
+    static int GREEN = 0xFF34D399;
+    static int GREEN_SOFT = 0xFF0F2922;
+    static int PURPLE = 0xFFA78BFA;
+    static int PURPLE_SOFT = 0xFF221C3A;
+    static int DANGER = 0xFFF87171;
+    static int DANGER_SOFT = 0xFF2D1A20;
+    static int WARN = 0xFFFBBF24;
+    static int WARN_SOFT = 0xFF2B2314;
+    static int INFO = 0xFF60A5FA;
+    static int VISA = 0xFF60A5FA;
+    static int VISA_SOFT = 0xFF15253B;
+    static int CASH = 0xFFF5B971;
+    static int CASH_SOFT = 0xFF2C2216;
+    static int ON_ACCENT = 0xFFFFFFFF;
+    static int RIPPLE = 0x24FFFFFF;
+    static float CARD_STROKE = 1f;
 
+    private static String activeTheme = "indigo";
     private static boolean light;
     private static float density = 3f;
     private static Typeface regularFont = Typeface.DEFAULT;
@@ -100,54 +104,135 @@ final class Ui {
     }
 
     static void applyTheme(Context c) {
-        light = "light".equals(Prefs.theme(c));
-        if (light) {
-            BG = 0xFFF4F6F8;
+        activeTheme = Prefs.theme(c);
+        light = "light".equals(activeTheme);
+        if ("light".equals(activeTheme)) {
+            // 4. Crisp Porcelain Teal (Sunlight clarity)
+            BG = 0xFFF3F5F8;
             CARD = 0xFFFFFFFF;
-            PANEL = 0xFFEDF1F5;
-            FIELD = 0xFFEDF1F5;
-            INK = 0xFF13202C;
-            MUTED = 0xFF5D6C7C;
-            LINE = 0xFFDCE3EB;
-            GREEN = 0xFF0F766E;
-            GREEN_SOFT = 0xFFE3F2F0;
-            PURPLE = 0xFF6D48D7;
-            PURPLE_SOFT = 0xFFEEE9FC;
-            DANGER = 0xFFB91C1C;
-            DANGER_SOFT = 0xFFFBE7E7;
+            PANEL = 0xFFEEF1F5;
+            FIELD = 0xFFEEF1F5;
+            INK = 0xFF0F172A;
+            MUTED = 0xFF64748B;
+            LINE = 0xFFE2E8F0;
+            ACCENT = 0xFF0D9488;
+            ACCENT_SOFT = 0xFFE2F5F2;
+            GREEN = 0xFF059669;
+            GREEN_SOFT = 0xFFE3F6EF;
+            PURPLE = 0xFF6D28D9;
+            PURPLE_SOFT = 0xFFEFE9FD;
+            DANGER = 0xFFDC2626;
+            DANGER_SOFT = 0xFFFEE2E2;
             WARN = 0xFF9A6700;
-            WARN_SOFT = 0xFFFAF1DC;
-            INFO = 0xFF1D4ED8;
+            WARN_SOFT = 0xFFFEF3C7;
+            INFO = 0xFF0284C7;
             VISA = 0xFF0369A1;
-            VISA_SOFT = 0xFFE2F1FA;
+            VISA_SOFT = 0xFFE0F2FE;
             CASH = 0xFFB45309;
-            CASH_SOFT = 0xFFFBEEE0;
+            CASH_SOFT = 0xFFFEF3C7;
             ON_ACCENT = 0xFFFFFFFF;
             RIPPLE = 0x1A000000;
+            CARD_STROKE = 1f;
+        } else if ("oled".equals(activeTheme)) {
+            // 2. Pure OLED Obsidian + Emerald (Tonal borderless)
+            BG = 0xFF000000;
+            CARD = 0xFF0F1417;
+            PANEL = 0xFF182024;
+            FIELD = 0xFF182024;
+            INK = 0xFFF0FDF4;
+            MUTED = 0xFF8FA3A8;
+            LINE = 0xFF1E282D;
+            ACCENT = 0xFF10B981;
+            ACCENT_SOFT = 0xFF0D2920;
+            GREEN = 0xFF34D399;
+            GREEN_SOFT = 0xFF0D2920;
+            PURPLE = 0xFFA78BFA;
+            PURPLE_SOFT = 0xFF1E1636;
+            DANGER = 0xFFEF6F6F;
+            DANGER_SOFT = 0xFF291518;
+            WARN = 0xFFF5B971;
+            WARN_SOFT = 0xFF292014;
+            INFO = 0xFF56B4E9;
+            VISA = 0xFF56B4E9;
+            VISA_SOFT = 0xFF112430;
+            CASH = 0xFFF0B86A;
+            CASH_SOFT = 0xFF292014;
+            ON_ACCENT = 0xFF042217;
+            RIPPLE = 0x24FFFFFF;
+            CARD_STROKE = 0f;
+        } else if ("amber".equals(activeTheme)) {
+            // 3. Warm Graphite + Amber (Lowest blue light for night shifts)
+            BG = 0xFF0F0D0B;
+            CARD = 0xFF1A1714;
+            PANEL = 0xFF25211C;
+            FIELD = 0xFF25211C;
+            INK = 0xFFFDF8EE;
+            MUTED = 0xFFACA193;
+            LINE = 0xFF322C25;
+            ACCENT = 0xFFF59E0B;
+            ACCENT_SOFT = 0xFF2E220E;
+            GREEN = 0xFF4ADE80;
+            GREEN_SOFT = 0xFF15291C;
+            PURPLE = 0xFFFB923C;
+            PURPLE_SOFT = 0xFF2E1C10;
+            DANGER = 0xFFFB7185;
+            DANGER_SOFT = 0xFF2F181E;
+            WARN = 0xFFFBBF24;
+            WARN_SOFT = 0xFF2E220E;
+            INFO = 0xFF7DD3FC;
+            VISA = 0xFF7DD3FC;
+            VISA_SOFT = 0xFF142630;
+            CASH = 0xFFF59E0B;
+            CASH_SOFT = 0xFF2E220E;
+            ON_ACCENT = 0xFF1A1102;
+            RIPPLE = 0x24FFFFFF;
+            CARD_STROKE = 1f;
         } else {
-            BG = 0xFF0E1217;
-            CARD = 0xFF161C24;
-            PANEL = 0xFF1D2530;
-            FIELD = 0xFF1D2530;
-            INK = 0xFFEEF2F6;
+            // 1. Midnight Indigo (Default — Modern Fintech Dark)
+            BG = 0xFF080B12;
+            CARD = 0xFF121826;
+            PANEL = 0xFF1A2234;
+            FIELD = 0xFF1A2234;
+            INK = 0xFFF8FAFC;
             MUTED = 0xFF94A3B8;
-            LINE = 0xFF26303D;
-            GREEN = 0xFF56B89A;
-            GREEN_SOFT = 0xFF162B28;
-            PURPLE = 0xFF9E8CFA;
-            PURPLE_SOFT = 0xFF211E36;
-            DANGER = 0xFFE07A7A;
-            DANGER_SOFT = 0xFF2D1C20;
-            WARN = 0xFFE5BD67;
-            WARN_SOFT = 0xFF2B2418;
-            INFO = 0xFF79A8E8;
-            VISA = 0xFF5CC8E0;
-            VISA_SOFT = 0xFF142B35;
-            CASH = 0xFFE8A86B;
-            CASH_SOFT = 0xFF2C221A;
-            ON_ACCENT = 0xFF071712;
-            RIPPLE = 0x22FFFFFF;
+            LINE = 0xFF232E45;
+            ACCENT = 0xFF6366F1;
+            ACCENT_SOFT = 0xFF1E2248;
+            GREEN = 0xFF34D399;
+            GREEN_SOFT = 0xFF0F2922;
+            PURPLE = 0xFFA78BFA;
+            PURPLE_SOFT = 0xFF221C3A;
+            DANGER = 0xFFF87171;
+            DANGER_SOFT = 0xFF2D1A20;
+            WARN = 0xFFFBBF24;
+            WARN_SOFT = 0xFF2B2314;
+            INFO = 0xFF60A5FA;
+            VISA = 0xFF60A5FA;
+            VISA_SOFT = 0xFF15253B;
+            CASH = 0xFFF5B971;
+            CASH_SOFT = 0xFF2C2216;
+            ON_ACCENT = 0xFFFFFFFF;
+            RIPPLE = 0x24FFFFFF;
+            CARD_STROKE = 1f;
         }
+    }
+
+    static String currentTheme() {
+        return activeTheme;
+    }
+
+    static int themePreviewBg(String mode) {
+        if ("oled".equals(mode)) return 0xFF000000;
+        if ("amber".equals(mode)) return 0xFF0F0D0B;
+        if ("light".equals(mode)) return 0xFFF3F5F8;
+        return 0xFF080B12;
+    }
+
+    static int themePreviewAccent(String mode) {
+        if ("oled".equals(mode)) return 0xFF10B981;
+        if ("amber".equals(mode)) return 0xFFF59E0B;
+        if ("light".equals(mode)) return 0xFF0D9488;
+        return 0xFF6366F1;
     }
 
     static boolean isLight() {
@@ -270,7 +355,7 @@ final class Ui {
 
     static LinearLayout card(Context c) {
         LinearLayout l = column(c);
-        l.setBackground(box(CARD, 20, LINE, 1));
+        l.setBackground(box(CARD, 22, LINE, CARD_STROKE));
         l.setPadding(dp(16), dp(14), dp(16), dp(14));
         return l;
     }
@@ -322,7 +407,7 @@ final class Ui {
     /** One saved order, drawn the same way on every screen that lists orders. */
     static LinearLayout orderCard(Context c, Db.Order o, boolean withDate) {
         LinearLayout wrap = row(c);
-        wrap.setBackground(ripple(CARD, 18, LINE, 1));
+        wrap.setBackground(ripple(CARD, 18, LINE, CARD_STROKE));
         wrap.setClipToOutline(true);
 
         View stripe = new View(c);
@@ -717,9 +802,15 @@ final class Ui {
                     p.lineTo(15.9f * s, 17.3f * s);
                     canvas.drawPath(p, paint);
                 } else if ("cash".equals(kind)) {
-                    canvas.drawRoundRect(new RectF(2.5f * s, 6f * s, 21.5f * s, 18f * s),
-                            2.5f * s, 2.5f * s, paint);
-                    canvas.drawCircle(12f * s, 12f * s, 2.7f * s, paint);
+                    canvas.drawRoundRect(new RectF(3f * s, 8f * s, 19f * s, 18.5f * s),
+                            2f * s, 2f * s, paint);
+                    p.moveTo(6.5f * s, 8f * s);
+                    p.lineTo(6.5f * s, 5.5f * s);
+                    p.lineTo(21f * s, 5.5f * s);
+                    p.lineTo(21f * s, 15f * s);
+                    p.lineTo(19f * s, 15f * s);
+                    canvas.drawPath(p, paint);
+                    canvas.drawCircle(11f * s, 13.25f * s, 2.2f * s, paint);
                 }
             }
 
@@ -967,7 +1058,7 @@ final class Ui {
         List<Integer> ids = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         List<Integer> colors = new ArrayList<>();
-        ids.add(F_ALL); labels.add("الكل"); colors.add(GREEN);
+        ids.add(F_ALL); labels.add("الكل"); colors.add(ACCENT);
         for (int sid : shopIds) {
             ids.add(F_SHOP_BASE + sid);
             labels.add(Db.name(sid));
@@ -1118,16 +1209,16 @@ final class Ui {
 
             FrameLayout pill = new FrameLayout(a);
             if (active) {
-                pill.setBackground(box(GREEN_SOFT, 99, 0, 0));
+                pill.setBackground(box(ACCENT_SOFT, 99, 0, 0));
             }
-            View ic = icon(a, icons[i], active ? GREEN : MUTED, 19);
+            View ic = icon(a, icons[i], active ? ACCENT : MUTED, 19);
             FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(dp(19), dp(19));
             ip.gravity = Gravity.CENTER;
             pill.addView(ic, ip);
             item.addView(pill, new LinearLayout.LayoutParams(dp(48), dp(28)));
 
             item.addView(gap(a, 3));
-            TextView tv = tv(a, labels[i], 11f, active ? GREEN : MUTED, active);
+            TextView tv = tv(a, labels[i], 11f, active ? ACCENT : MUTED, active);
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
             item.addView(tv);
