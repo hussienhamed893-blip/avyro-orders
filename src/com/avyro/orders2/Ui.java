@@ -21,6 +21,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.InputType;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -261,6 +262,47 @@ final class Ui {
             int flags = w.getDecorView().getSystemUiVisibility();
             int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             w.getDecorView().setSystemUiVisibility(light ? (flags | mask) : (flags & ~mask));
+        }
+        requestHighRefreshRate(a, w);
+    }
+
+    /** Asks Android for the highest supported refresh rate (e.g. 90Hz/120Hz) at the current resolution. */
+    @SuppressWarnings("deprecation")
+    private static void requestHighRefreshRate(Activity a, Window w) {
+        if (Build.VERSION.SDK_INT < 23) {
+            return;
+        }
+        try {
+            Display display = Build.VERSION.SDK_INT >= 30
+                    ? a.getDisplay()
+                    : a.getWindowManager().getDefaultDisplay();
+            if (display == null) {
+                return;
+            }
+            Display.Mode current = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            if (current == null || modes == null || modes.length == 0) {
+                return;
+            }
+            Display.Mode best = current;
+            int cw = current.getPhysicalWidth();
+            int ch = current.getPhysicalHeight();
+            for (Display.Mode m : modes) {
+                if (m.getPhysicalWidth() == cw && m.getPhysicalHeight() == ch
+                        && m.getRefreshRate() > best.getRefreshRate() + 0.5f) {
+                    best = m;
+                }
+            }
+            if (best.getRefreshRate() > 60.5f) {
+                WindowManager.LayoutParams lp = w.getAttributes();
+                if (lp.preferredDisplayModeId != best.getModeId()
+                        || lp.preferredRefreshRate < best.getRefreshRate() - 0.5f) {
+                    lp.preferredDisplayModeId = best.getModeId();
+                    lp.preferredRefreshRate = best.getRefreshRate();
+                    w.setAttributes(lp);
+                }
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -608,33 +650,40 @@ final class Ui {
         anim.start();
     }
 
-    /** Smoothly animates a horizontal progress bar segment's weight. */
-    static void animateBar(final View fill, final View empty, float from, float to) {
-        if (Math.abs(to - from) < 0.005f) {
-            applyBar(fill, empty, to);
-            return;
-        }
-        ValueAnimator anim = ValueAnimator.ofFloat(from, to);
-        anim.setDuration(480L);
-        anim.setInterpolator(new DecelerateInterpolator(2f));
-        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+    /** GPU-accelerated progress bar animation using scaleX instead of layout weight changes. */
+    static void animateProgress(final View fill, float from, float to, final boolean animate) {
+        final float start = Math.max(0f, Math.min(1f, from));
+        final float end = Math.max(0f, Math.min(1f, to));
+        fill.animate().cancel();
+        fill.setScaleX(animate ? start : end);
+        final Runnable apply = new Runnable() {
             @Override
-            public void onAnimationUpdate(ValueAnimator a) {
-                applyBar(fill, empty, (Float) a.getAnimatedValue());
+            public void run() {
+                int w = fill.getWidth();
+                boolean rtl = fill.getLayoutDirection() != View.LAYOUT_DIRECTION_LTR;
+                fill.setPivotX(rtl ? w : 0f);
+                if (!animate || Math.abs(end - start) < 0.005f) {
+                    fill.setScaleX(end);
+                    return;
+                }
+                fill.setScaleX(start);
+                fill.animate().scaleX(end).setDuration(420L)
+                        .setInterpolator(new DecelerateInterpolator(2f)).withLayer().start();
             }
-        });
-        anim.start();
-    }
-
-    private static void applyBar(View fill, View empty, float val) {
-        float clamped = Math.max(0f, Math.min(1f, val));
-        LinearLayout.LayoutParams fp = (LinearLayout.LayoutParams) fill.getLayoutParams();
-        fp.weight = clamped;
-        fill.setLayoutParams(fp);
-        if (empty != null) {
-            LinearLayout.LayoutParams ep = (LinearLayout.LayoutParams) empty.getLayoutParams();
-            ep.weight = Math.max(0f, 1f - clamped);
-            empty.setLayoutParams(ep);
+        };
+        if (fill.getWidth() > 0) {
+            apply.run();
+        } else {
+            fill.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                        int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    if (right - left > 0) {
+                        v.removeOnLayoutChangeListener(this);
+                        apply.run();
+                    }
+                }
+            });
         }
     }
 
@@ -643,7 +692,7 @@ final class Ui {
         v.setScaleX(0.95f);
         v.setScaleY(0.95f);
         v.animate().scaleX(1f).scaleY(1f).setDuration(220L)
-                .setInterpolator(new DecelerateInterpolator()).start();
+                .setInterpolator(new DecelerateInterpolator()).withLayer().start();
     }
 
     /** Gentle entrance animation for newly drawn cards. */
@@ -651,7 +700,7 @@ final class Ui {
         v.setAlpha(0f);
         v.setTranslationY(dp(10));
         v.animate().alpha(1f).translationY(0f).setStartDelay(delayMs).setDuration(240L)
-                .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+                .setInterpolator(new DecelerateInterpolator(1.8f)).withLayer().start();
     }
 
     /** Tiny Canvas-drawn stroke icon so the app stays sharp and library-free. */

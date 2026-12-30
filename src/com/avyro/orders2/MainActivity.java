@@ -598,14 +598,14 @@ public class MainActivity extends Activity {
                 rem == 0 ? Ui.GREEN : Ui.ACCENT, true));
         goalCol.addView(goalHead);
         goalCol.addView(Ui.gap(this, 5));
-        LinearLayout bar = Ui.row(this);
+        FrameLayout bar = new FrameLayout(this);
         bar.setBackground(Ui.box(Ui.PANEL, 99, 0, 0));
+        bar.setClipToOutline(true);
         View fill = new View(this);
         fill.setBackground(Ui.box(all.n >= target ? Ui.GREEN : Ui.ACCENT, 99, 0, 0));
-        View empty = new View(this);
         float initial = (animate && lastGoalProgress >= 0f) ? lastGoalProgress : done;
-        bar.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(6), Math.max(0f, initial)));
-        bar.addView(empty, new LinearLayout.LayoutParams(0, Ui.dp(6), Math.max(0f, 1f - initial)));
+        bar.addView(fill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(6)));
         goalCol.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(6)));
         goalRow.addView(goalCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         goalRow.addView(Ui.hgap(this, 12));
@@ -613,9 +613,7 @@ public class MainActivity extends Activity {
                 rem == 0 ? Ui.GREEN : Ui.MUTED, true));
         card.addView(goalRow);
 
-        if (animate && lastGoalProgress >= 0f) {
-            Ui.animateBar(fill, empty, lastGoalProgress, done);
-        }
+        Ui.animateProgress(fill, initial, done, animate && lastGoalProgress >= 0f);
         lastGoalProgress = done;
 
         int streak = db.streak(target);
