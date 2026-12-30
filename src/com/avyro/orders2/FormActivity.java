@@ -280,8 +280,20 @@ public class FormActivity extends Activity {
             t.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    shop = s.id;
-                    drawShop();
+                    if (shop != s.id) {
+                        shop = s.id;
+                        List<Db.Zone> zs = db.zonesOfShop(FormActivity.this, shop);
+                        if (zone >= 0) {
+                            if (zone < zs.size()) {
+                                fee.setText(Ui.money(zs.get(zone).fee));
+                            } else {
+                                zone = -1;
+                                fee.setText("");
+                            }
+                        }
+                        drawShop();
+                        drawZones();
+                    }
                 }
             });
             LinearLayout.LayoutParams lp = scroll
@@ -343,11 +355,13 @@ public class FormActivity extends Activity {
 
     private void drawZones() {
         zoneRow.removeAllViews();
-        double[] fees = Prefs.zones(this);
-        for (int i = 0; i < fees.length; i++) {
+        final List<Db.Zone> zs = db.zonesOfShop(this, shop);
+        int accent = Ui.shopColor(shop);
+        for (int i = 0; i < zs.size(); i++) {
             final int index = i;
-            TextView chip = Ui.pill(this, (i + 1) + " • " + Ui.money(fees[i]), Ui.CARD, Ui.INK, 12f);
-            chip.setBackground(Ui.box(zone == i ? Ui.GREEN : Ui.CARD, 12, zone == i ? Ui.GREEN : Ui.LINE, 1));
+            final Db.Zone z = zs.get(i);
+            TextView chip = Ui.pill(this, z.chipText(), Ui.CARD, Ui.INK, 12f);
+            chip.setBackground(Ui.box(zone == i ? accent : Ui.CARD, 12, zone == i ? accent : Ui.LINE, 1));
             if (zone == i) {
                 chip.setTextColor(Ui.ON_ACCENT);
             }
@@ -355,14 +369,14 @@ public class FormActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     zone = index;
-                    fee.setText(Ui.money(Prefs.zones(FormActivity.this)[index]));
+                    fee.setText(Ui.money(z.fee));
                     drawZones();
                 }
             });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            p.setMargins(0, 0, Ui.dp(6), 0);
-            zoneRow.addView(chip, p);
+            if (i > 0) {
+                zoneRow.addView(Ui.hgap(this, 6));
+            }
+            zoneRow.addView(chip);
         }
     }
 

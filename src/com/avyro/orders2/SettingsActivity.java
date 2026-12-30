@@ -4,31 +4,54 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.List;
 
-/** Restaurants, theme, delivery prices per zone, and daily target. Nothing leaves the phone. */
+/** Restaurants, per-restaurant named delivery zones, theme, and daily target. Nothing leaves the phone. */
 public class SettingsActivity extends Activity {
 
+    private static final class ZoneDraft {
+        String label = "";
+        String fee = "";
+
+        ZoneDraft(String label, String fee) {
+            this.label = label == null ? "" : label;
+            this.fee = fee == null ? "" : fee;
+        }
+    }
+
     private Db db;
-    private final EditText[] fees = new EditText[Prefs.ZONES.length];
     private EditText target;
     private LinearLayout shopsContainer;
+    private LinearLayout zonesCard;
+    private int selectedZoneShop = -1;
+    private final List<ZoneDraft> drafts = new ArrayList<>();
+    private boolean zonesDirty;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Ui.styleActivity(this);
         db = Db.get(this);
+
+        int defShop = Prefs.shop(this);
+        if (!db.isShopActive(defShop)) {
+            defShop = db.firstActiveShopId();
+        }
+        selectedZoneShop = defShop;
 
         LinearLayout shell = Ui.column(this);
         shell.setBackgroundColor(Ui.BG);
@@ -83,8 +106,17 @@ public class SettingsActivity extends Activity {
         root.addView(shopsContainer);
 
         root.addView(Ui.gap(this, 12));
+        zonesCard = Ui.card(this);
+        loadZoneDrafts(selectedZoneShop);
+        drawZonesCard();
+        root.addView(zonesCard);
+
+        root.addView(Ui.gap(this, 12));
         LinearLayout targetCard = Ui.card(this);
         targetCard.addView(Ui.tv(this, "تحدي الشفت (عدد الأوردرات)", 12f, Ui.MUTED, true));
+        LinearLayout tRow = Ui.row(this);
+        tRow.setGravity(Gravity.CENTER_VERTICAL);
+        tRow.setPadding(0, Ui.dp(6), 0, 0);
         target = new EditText(this);
         target.setText(String.valueOf(Prefs.target(this)));
         target.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -96,62 +128,13 @@ public class SettingsActivity extends Activity {
         target.setTextDirection(View.TEXT_DIRECTION_RTL);
         target.setBackground(Ui.box(Ui.FIELD, 12, Ui.LINE, 1));
         target.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tp.topMargin = Ui.dp(6);
-        targetCard.addView(target, tp);
-        root.addView(targetCard);
-
-        root.addView(Ui.gap(this, 12));
-        LinearLayout zoneCard = Ui.card(this);
-        zoneCard.addView(Ui.tv(this, "سعر التوصيل لكل منطقة", 12f, Ui.MUTED, true));
-        double[] current = Prefs.zones(this);
-        for (int i = 0; i < fees.length; i++) {
-            LinearLayout row = Ui.row(this);
-            row.setPadding(0, Ui.dp(6), 0, 0);
-            row.addView(Ui.tv(this, "منطقة " + (i + 1), 13f, Ui.INK, false),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            EditText e = new EditText(this);
-            e.setText(Ui.money(current[i]));
-            e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-            e.setTypeface(Ui.font(false));
-            e.setFontFeatureSettings("tnum");
-            e.setTextSize(15f);
-            e.setTextColor(Ui.INK);
-            e.setGravity(Gravity.CENTER);
-            e.setBackground(Ui.box(Ui.FIELD, 10, Ui.LINE, 1));
-            e.setPadding(Ui.dp(8), Ui.dp(6), Ui.dp(8), Ui.dp(6));
-            e.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(96), ViewGroup.LayoutParams.WRAP_CONTENT));
-            fees[i] = e;
-            row.addView(e);
-            zoneCard.addView(row);
-        }
-        root.addView(zoneCard);
-
-        root.addView(Ui.gap(this, 16));
-        TextView save = Ui.button(this, "حفظ الأسعار والتحدي", Ui.GREEN, Ui.ON_ACCENT, 15.5f);
-        save.setOnClickListener(new View.OnClickListener() {
+        tRow.addView(target, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tRow.addView(Ui.hgap(this, 8));
+        TextView saveTarget = Ui.button(this, "حفظ", Ui.GREEN, Ui.ON_ACCENT, 14f);
+        saveTarget.setPadding(Ui.dp(18), Ui.dp(11), Ui.dp(18), Ui.dp(11));
+        saveTarget.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                double[] z = new double[fees.length];
-                for (int i = 0; i < fees.length; i++) {
-                    String raw = fees[i].getText().toString().replace(",", "").trim();
-                    if (raw.startsWith("-") || raw.startsWith("−")) {
-                        Ui.toast(SettingsActivity.this, "سعر منطقة " + (i + 1) + " مش ينفع يكون سالب");
-                        return;
-                    }
-                    String cleaned = Ui.cleanNumber(raw);
-                    if (cleaned.length() == 0) {
-                        Ui.toast(SettingsActivity.this, "اكتب سعر منطقة " + (i + 1));
-                        return;
-                    }
-                    try {
-                        z[i] = Double.parseDouble(cleaned);
-                    } catch (Exception e) {
-                        Ui.toast(SettingsActivity.this, "سعر منطقة " + (i + 1) + " غير صحيح");
-                        return;
-                    }
-                }
                 String rawTarget = Ui.cleanNumber(target.getText().toString().trim());
                 int t;
                 try {
@@ -164,16 +147,17 @@ public class SettingsActivity extends Activity {
                     Ui.toast(SettingsActivity.this, "تحدي الشفت لازم يكون 1 أو أكتر");
                     return;
                 }
-                Prefs.setZones(SettingsActivity.this, z);
                 Prefs.setTarget(SettingsActivity.this, t);
-                Ui.toast(SettingsActivity.this, "اتحفظ ✓");
+                Ui.toast(SettingsActivity.this, "اتحفظ التحدي ✓");
             }
         });
-        root.addView(save);
+        tRow.addView(saveTarget);
+        targetCard.addView(tRow);
+        root.addView(targetCard);
 
         root.addView(Ui.gap(this, 12));
         LinearLayout note = Ui.card(this);
-        note.addView(Ui.tv(this, "كل أوردراتك وتقفيلاتك محفوظة على الموبايل بس — "
+        note.addView(Ui.tv(this, "كل أوردراتك وتقفيلاتك ومناطق المطاعم محفوظة على الموبايل بس — "
                 + "التطبيق شغال بدون إنترنت ومفيش أي بيانات بتتبعت بره جهازك.", 12f, Ui.MUTED, false));
         root.addView(note);
     }
@@ -185,6 +169,308 @@ public class SettingsActivity extends Activity {
         if (shopsContainer != null) {
             drawShopsCard();
         }
+        if (zonesCard != null && !zonesDirty) {
+            if (!db.isShopActive(selectedZoneShop)) {
+                selectedZoneShop = db.firstActiveShopId();
+                loadZoneDrafts(selectedZoneShop);
+            }
+            drawZonesCard();
+        }
+    }
+
+    private void loadZoneDrafts(int shopId) {
+        drafts.clear();
+        for (Db.Zone z : db.zonesOfShop(this, shopId)) {
+            drafts.add(new ZoneDraft(z.label, Ui.money(z.fee)));
+        }
+        if (drafts.isEmpty()) {
+            drafts.add(new ZoneDraft("", "20"));
+        }
+        zonesDirty = false;
+    }
+
+    private boolean saveCurrentZones() {
+        List<Db.Zone> out = new ArrayList<>();
+        for (int i = 0; i < drafts.size(); i++) {
+            ZoneDraft zd = drafts.get(i);
+            String rawFee = zd.fee == null ? "" : zd.fee.replace(",", "").trim();
+            if (rawFee.startsWith("-") || rawFee.startsWith("−")) {
+                Ui.toast(this, "سعر منطقة " + (i + 1) + " مش ينفع يكون سالب");
+                return false;
+            }
+            String cleaned = Ui.cleanNumber(rawFee);
+            if (cleaned.length() == 0) {
+                Ui.toast(this, "اكتب سعر منطقة " + (i + 1));
+                return false;
+            }
+            double val;
+            try {
+                val = Double.parseDouble(cleaned);
+            } catch (Exception e) {
+                Ui.toast(this, "سعر منطقة " + (i + 1) + " غير صحيح");
+                return false;
+            }
+            out.add(new Db.Zone(i + 1, zd.label, val));
+        }
+        db.saveZonesOfShop(selectedZoneShop, out);
+        zonesDirty = false;
+        Ui.toast(this, "اتحفظت مناطق «" + Db.name(selectedZoneShop) + "» ✓");
+        return true;
+    }
+
+    private void switchZoneShop(final int targetShop) {
+        if (targetShop == selectedZoneShop) {
+            return;
+        }
+        if (!zonesDirty) {
+            selectedZoneShop = targetShop;
+            loadZoneDrafts(targetShop);
+            drawZonesCard();
+            return;
+        }
+        AlertDialog.Builder b = Ui.dialog(this, "حفظ تعديلات «" + Db.name(selectedZoneShop) + "»؟");
+        b.setMessage("عندك تعديلات لسه ماتحفظتش في مناطق المطعم الحالي.");
+        b.setPositiveButton("حفظ", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int w) {
+                if (saveCurrentZones()) {
+                    selectedZoneShop = targetShop;
+                    loadZoneDrafts(targetShop);
+                    drawZonesCard();
+                }
+            }
+        });
+        b.setNegativeButton("تجاهل", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int w) {
+                selectedZoneShop = targetShop;
+                loadZoneDrafts(targetShop);
+                drawZonesCard();
+            }
+        });
+        b.show();
+    }
+
+    private void drawZonesCard() {
+        zonesCard.removeAllViews();
+        final List<Db.Shop> active = db.activeShops();
+        if (!db.isShopActive(selectedZoneShop) && !active.isEmpty()) {
+            selectedZoneShop = active.get(0).id;
+            loadZoneDrafts(selectedZoneShop);
+        }
+        int accent = Ui.shopColor(selectedZoneShop);
+        int soft = Ui.shopSoft(selectedZoneShop);
+
+        zonesCard.addView(Ui.tv(this, "أسعار ومناطق التوصيل لكل مطعم", 13.5f, Ui.INK, true));
+        zonesCard.addView(Ui.tv(this, "اختار المطعم وعدّل أسماء المناطق (اختياري) وأسعارها براحتك",
+                11.5f, Ui.MUTED, false));
+        zonesCard.addView(Ui.gap(this, 10));
+
+        // Shop switcher chips
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = Ui.row(this);
+        for (int i = 0; i < active.size(); i++) {
+            final Db.Shop s = active.get(i);
+            boolean on = s.id == selectedZoneShop;
+            int sc = Ui.shopColor(s.id);
+            TextView ch = Ui.pill(this, s.name, on ? sc : Ui.PANEL, on ? Ui.ON_ACCENT : Ui.INK, 12.5f);
+            ch.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), Ui.dp(8));
+            if (!on) {
+                ch.setBackground(Ui.ripple(Ui.PANEL, 12, Ui.LINE, 1));
+            }
+            ch.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    switchZoneShop(s.id);
+                }
+            });
+            if (i > 0) {
+                chipRow.addView(Ui.hgap(this, 7));
+            }
+            chipRow.addView(ch);
+        }
+        hsv.addView(chipRow);
+        zonesCard.addView(hsv);
+        zonesCard.addView(Ui.gap(this, 8));
+
+        boolean isCustom = db.hasCustomZones(selectedZoneShop);
+        zonesCard.addView(Ui.tv(this,
+                isCustom ? "مناطق مخصصة لـ «" + Db.name(selectedZoneShop) + "» (" + drafts.size() + ")"
+                        : "بتستخدم الأسعار الافتراضية — أول ما تحفظ هتتخصص لـ «" + Db.name(selectedZoneShop) + "»",
+                11f, isCustom ? accent : Ui.MUTED, isCustom));
+        zonesCard.addView(Ui.gap(this, 8));
+
+        // Column labels
+        LinearLayout colHead = Ui.row(this);
+        colHead.setPadding(Ui.dp(2), 0, Ui.dp(2), Ui.dp(4));
+        colHead.addView(Ui.tv(this, "#", 11f, Ui.MUTED, true),
+                new LinearLayout.LayoutParams(Ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
+        colHead.addView(Ui.hgap(this, 6));
+        colHead.addView(Ui.tv(this, "اسم المنطقة (اختياري)", 11f, Ui.MUTED, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        colHead.addView(Ui.hgap(this, 6));
+        TextView feeLbl = Ui.tv(this, "السعر", 11f, Ui.MUTED, true);
+        feeLbl.setGravity(Gravity.CENTER);
+        colHead.addView(feeLbl, new LinearLayout.LayoutParams(Ui.dp(74), ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (drafts.size() > 1) {
+            colHead.addView(Ui.hgap(this, 36));
+        }
+        zonesCard.addView(colHead);
+
+        for (int i = 0; i < drafts.size(); i++) {
+            final int pos = i;
+            final ZoneDraft zd = drafts.get(i);
+            LinearLayout row = Ui.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
+
+            TextView badge = Ui.tv(this, String.valueOf(i + 1), 12f, accent, true);
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackground(Ui.box(soft, 9, 0, 0));
+            row.addView(badge, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(34)));
+            row.addView(Ui.hgap(this, 6));
+
+            final EditText nameEt = new EditText(this);
+            nameEt.setHint("منطقة " + (i + 1));
+            nameEt.setHintTextColor(Ui.MUTED);
+            nameEt.setText(zd.label);
+            nameEt.setSingleLine(true);
+            nameEt.setTypeface(Ui.font(false));
+            nameEt.setTextSize(13.5f);
+            nameEt.setTextColor(Ui.INK);
+            nameEt.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            nameEt.setTextDirection(View.TEXT_DIRECTION_RTL);
+            nameEt.setBackground(Ui.box(Ui.FIELD, 10, Ui.LINE, 1));
+            nameEt.setPadding(Ui.dp(9), Ui.dp(7), Ui.dp(9), Ui.dp(7));
+            nameEt.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void afterTextChanged(Editable s) {
+                    zd.label = s.toString();
+                    zonesDirty = true;
+                }
+            });
+            row.addView(nameEt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(Ui.hgap(this, 6));
+
+            final EditText feeEt = new EditText(this);
+            feeEt.setHint("0");
+            feeEt.setHintTextColor(Ui.MUTED);
+            feeEt.setText(zd.fee);
+            feeEt.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            feeEt.setTypeface(Ui.font(false));
+            feeEt.setFontFeatureSettings("tnum");
+            feeEt.setTextSize(14f);
+            feeEt.setTextColor(Ui.INK);
+            feeEt.setGravity(Gravity.CENTER);
+            feeEt.setBackground(Ui.box(Ui.FIELD, 10, Ui.LINE, 1));
+            feeEt.setPadding(Ui.dp(6), Ui.dp(7), Ui.dp(6), Ui.dp(7));
+            feeEt.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void afterTextChanged(Editable s) {
+                    zd.fee = s.toString();
+                    zonesDirty = true;
+                }
+            });
+            row.addView(feeEt, new LinearLayout.LayoutParams(Ui.dp(74), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            if (drafts.size() > 1) {
+                row.addView(Ui.hgap(this, 6));
+                FrameLayout del = new FrameLayout(this);
+                del.setBackground(Ui.ripple(Ui.DANGER_SOFT, 9, 0, 0));
+                del.setClickable(true);
+                del.setContentDescription("حذف المنطقة");
+                View xIc = Ui.icon(this, "close", Ui.DANGER, 13);
+                FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(Ui.dp(13), Ui.dp(13));
+                xp.gravity = Gravity.CENTER;
+                del.addView(xIc, xp);
+                del.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        drafts.remove(pos);
+                        zonesDirty = true;
+                        drawZonesCard();
+                    }
+                });
+                row.addView(del, new LinearLayout.LayoutParams(Ui.dp(30), Ui.dp(34)));
+            }
+            zonesCard.addView(row);
+        }
+
+        zonesCard.addView(Ui.gap(this, 10));
+        LinearLayout tools = Ui.row(this);
+        TextView addZone = Ui.pill(this, "+ إضافة منطقة", Ui.PANEL, Ui.INK, 12.5f);
+        addZone.setBackground(Ui.ripple(Ui.PANEL, 12, Ui.LINE, 1));
+        addZone.setPadding(Ui.dp(12), Ui.dp(9), Ui.dp(12), Ui.dp(9));
+        addZone.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                drafts.add(new ZoneDraft("", ""));
+                zonesDirty = true;
+                drawZonesCard();
+            }
+        });
+        tools.addView(addZone, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (active.size() > 1) {
+            tools.addView(Ui.hgap(this, 8));
+            TextView copyBtn = Ui.pill(this, "نسخ من مطعم", Ui.PANEL, Ui.INK, 12.5f);
+            copyBtn.setBackground(Ui.ripple(Ui.PANEL, 12, Ui.LINE, 1));
+            copyBtn.setPadding(Ui.dp(12), Ui.dp(9), Ui.dp(12), Ui.dp(9));
+            copyBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    askCopyZones(active);
+                }
+            });
+            tools.addView(copyBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        zonesCard.addView(tools);
+
+        zonesCard.addView(Ui.gap(this, 10));
+        TextView saveZones = Ui.button(this, "حفظ مناطق «" + Db.name(selectedZoneShop) + "»",
+                accent, Ui.ON_ACCENT, 14.5f);
+        saveZones.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (saveCurrentZones()) {
+                    drawZonesCard();
+                }
+            }
+        });
+        zonesCard.addView(saveZones);
+    }
+
+    private void askCopyZones(List<Db.Shop> active) {
+        final List<Db.Shop> others = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Db.Shop s : active) {
+            if (s.id != selectedZoneShop) {
+                others.add(s);
+                names.add(s.name + " (" + db.zonesOfShop(this, s.id).size() + " منطقة)");
+            }
+        }
+        if (others.isEmpty()) {
+            return;
+        }
+        AlertDialog.Builder b = Ui.dialog(this, "نسخ المناطق من:");
+        b.setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int which) {
+                Db.Shop src = others.get(which);
+                drafts.clear();
+                for (Db.Zone z : db.zonesOfShop(SettingsActivity.this, src.id)) {
+                    drafts.add(new ZoneDraft(z.label, Ui.money(z.fee)));
+                }
+                zonesDirty = true;
+                drawZonesCard();
+                Ui.toast(SettingsActivity.this, "اتنسخت مناطق «" + src.name + "» — اضغط حفظ للتأكيد");
+            }
+        });
+        b.setNegativeButton("إلغاء", null);
+        b.show();
     }
 
     private void drawShopsCard() {
@@ -241,9 +527,8 @@ public class SettingsActivity extends Activity {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 View dot = new View(this);
                 dot.setBackground(Ui.box(Ui.shopPaletteColor(s.colorIdx), 99, 0, 0));
-                LinearLayout.LayoutParams dpDot = new LinearLayout.LayoutParams(Ui.dp(10), Ui.dp(10));
-                dpDot.setMargins(0, 0, Ui.dp(8), 0);
-                row.addView(dot, dpDot);
+                row.addView(dot, new LinearLayout.LayoutParams(Ui.dp(10), Ui.dp(10)));
+                row.addView(Ui.hgap(this, 10));
                 row.addView(Ui.tv(this, s.name, 13f, Ui.MUTED, false),
                         new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 TextView restore = Ui.pill(this, "استرجاع", Ui.CARD, Ui.GREEN, 11.5f);
@@ -252,6 +537,7 @@ public class SettingsActivity extends Activity {
                     public void onClick(View v) {
                         db.setShopActive(s.id, true);
                         drawShopsCard();
+                        drawZonesCard();
                         Ui.toast(SettingsActivity.this, "رجّعت «" + s.name + "» ✓");
                     }
                 });
@@ -265,19 +551,21 @@ public class SettingsActivity extends Activity {
     private View shopRow(final Db.Shop s, final boolean canRemove) {
         LinearLayout row = Ui.row(this);
         row.setBackground(Ui.box(Ui.PANEL, 14, Ui.LINE, 1));
-        row.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+        row.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
         row.setGravity(Gravity.CENTER_VERTICAL);
 
         View dot = new View(this);
         dot.setBackground(Ui.box(Ui.shopPaletteColor(s.colorIdx), 99, 0, 0));
-        LinearLayout.LayoutParams dpDot = new LinearLayout.LayoutParams(Ui.dp(12), Ui.dp(12));
-        dpDot.setMargins(0, 0, Ui.dp(10), 0);
-        row.addView(dot, dpDot);
+        row.addView(dot, new LinearLayout.LayoutParams(Ui.dp(12), Ui.dp(12)));
+        row.addView(Ui.hgap(this, 10));
 
         int orderCount = db.countOrdersOfShop(s.id);
+        int zoneCount = db.zonesOfShop(this, s.id).size();
         LinearLayout col = Ui.column(this);
         col.addView(Ui.tv(this, s.name, 14f, Ui.INK, true));
-        col.addView(Ui.tv(this, orderCount == 0 ? "بدون أوردرات بعد" : orderCount + " أوردر مسجّل",
+        col.addView(Ui.tv(this,
+                (orderCount == 0 ? "بدون أوردرات بعد" : orderCount + " أوردر مسجّل")
+                        + " • " + zoneCount + " منطقة",
                 11f, Ui.MUTED, false));
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -328,6 +616,9 @@ public class SettingsActivity extends Activity {
 
     private void showShopDialog(final Db.Shop editing, int defaultColor) {
         final int[] chosenColor = {defaultColor};
+        final int[] copyFromShop = {-1}; // -1 = default prices
+        final List<Db.Shop> existing = db.activeShops();
+
         LinearLayout wrap = Ui.column(this);
         wrap.setPadding(Ui.dp(18), Ui.dp(10), Ui.dp(18), Ui.dp(6));
 
@@ -400,6 +691,53 @@ public class SettingsActivity extends Activity {
         wrap.addView(swatchesRow1);
         wrap.addView(swatchesRow2);
 
+        if (editing == null && !existing.isEmpty()) {
+            wrap.addView(Ui.gap(this, 12));
+            wrap.addView(Ui.tv(this, "أسعار التوصيل المبدئية:", 12f, Ui.MUTED, true));
+            wrap.addView(Ui.gap(this, 6));
+            HorizontalScrollView chv = new HorizontalScrollView(this);
+            chv.setHorizontalScrollBarEnabled(false);
+            final LinearLayout crow = Ui.row(this);
+            final Runnable[] paintCopy = new Runnable[1];
+            paintCopy[0] = new Runnable() {
+                @Override
+                public void run() {
+                    crow.removeAllViews();
+                    TextView defChip = Ui.pill(SettingsActivity.this, "الافتراضي",
+                            copyFromShop[0] == -1 ? Ui.GREEN : Ui.PANEL,
+                            copyFromShop[0] == -1 ? Ui.ON_ACCENT : Ui.INK, 12f);
+                    defChip.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            copyFromShop[0] = -1;
+                            paintCopy[0].run();
+                        }
+                    });
+                    crow.addView(defChip);
+                    for (final Db.Shop s : existing) {
+                        crow.addView(Ui.hgap(SettingsActivity.this, 6));
+                        boolean on = copyFromShop[0] == s.id;
+                        TextView sc = Ui.pill(SettingsActivity.this, s.name,
+                                on ? Ui.shopColor(s.id) : Ui.PANEL,
+                                on ? Ui.ON_ACCENT : Ui.INK, 12f);
+                        sc.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                copyFromShop[0] = s.id;
+                                paintCopy[0].run();
+                            }
+                        });
+                        crow.addView(sc);
+                    }
+                }
+            };
+            paintCopy[0].run();
+            chv.addView(crow);
+            wrap.addView(chv);
+            wrap.addView(Ui.gap(this, 4));
+            wrap.addView(Ui.tv(this, "تقدر تعدّل أسماء وأسعار مناطقه تحت بعد الإضافة.", 11f, Ui.MUTED, false));
+        }
+
         AlertDialog.Builder b = Ui.dialog(this, editing == null ? "إضافة مطعم جديد" : "تعديل «" + editing.name + "»");
         b.setView(wrap);
         b.setPositiveButton(editing == null ? "إضافة" : "حفظ", new DialogInterface.OnClickListener() {
@@ -412,13 +750,19 @@ public class SettingsActivity extends Activity {
                 }
                 if (editing == null) {
                     int id = db.addShop(n, chosenColor[0]);
-                    Ui.toast(SettingsActivity.this, "اتضاف «" + n + "» ✓");
+                    if (copyFromShop[0] >= 0) {
+                        db.copyZones(SettingsActivity.this, copyFromShop[0], id);
+                    }
                     Prefs.setShop(SettingsActivity.this, id);
+                    selectedZoneShop = id;
+                    loadZoneDrafts(id);
+                    Ui.toast(SettingsActivity.this, "اتضاف «" + n + "» ✓ — عدّل مناطقه تحت");
                 } else {
                     db.updateShop(editing.id, n, chosenColor[0]);
                     Ui.toast(SettingsActivity.this, "اتحدّث «" + n + "» ✓");
                 }
                 drawShopsCard();
+                drawZonesCard();
             }
         });
         b.setNegativeButton("إلغاء", null);
@@ -446,7 +790,12 @@ public class SettingsActivity extends Activity {
                     db.deleteShopPermanent(s.id);
                     Ui.toast(SettingsActivity.this, "اتمسح «" + s.name + "» ✓");
                 }
+                if (selectedZoneShop == s.id) {
+                    selectedZoneShop = db.firstActiveShopId();
+                    loadZoneDrafts(selectedZoneShop);
+                }
                 drawShopsCard();
+                drawZonesCard();
             }
         });
         b.setNegativeButton("إلغاء", null);

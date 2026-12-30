@@ -20,7 +20,7 @@ if [ -z "$JAR" ]; then
 fi
 APP=$(cd "$(dirname "$0")" && pwd)
 OUT=$APP/out
-NAME=Orders2-v4.7.apk
+NAME=Orders2-v4.8.apk
 KS_DIR=/home/antigravity/orders2-release-keys
 KS_FILE=${KS_FILE:-$KS_DIR/release.jks}
 
@@ -41,7 +41,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" \
   --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" \
   --min-sdk-version 29 --target-sdk-version 34 \
-  --version-code 38 --version-name 4.7 --auto-add-overlay "$OUT/res.zip"
+  --version-code 39 --version-name 4.8 --auto-add-overlay "$OUT/res.zip"
 
 find "$APP/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -Xlint:all -encoding UTF-8 -source 1.8 -target 1.8 \

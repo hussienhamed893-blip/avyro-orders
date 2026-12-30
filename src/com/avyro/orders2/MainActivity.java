@@ -265,9 +265,8 @@ public class MainActivity extends Activity {
 
         View dot = new View(this);
         dot.setBackground(Ui.box(shift != null ? Ui.GREEN : Ui.MUTED, 99, 0, 0));
-        LinearLayout.LayoutParams dpDot = new LinearLayout.LayoutParams(Ui.dp(9), Ui.dp(9));
-        dpDot.setMargins(0, 0, Ui.dp(8), 0);
-        bar.addView(dot, dpDot);
+        bar.addView(dot, new LinearLayout.LayoutParams(Ui.dp(9), Ui.dp(9)));
+        bar.addView(Ui.hgap(this, 8));
 
         String label = shift != null
                 ? "شفت مفتوح • من " + Shift.time(shift.started)
@@ -1074,25 +1073,27 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 zoneRow.removeAllViews();
-                double[] fees = Prefs.zones(MainActivity.this);
-                for (int i = 0; i < fees.length; i++) {
+                final List<Db.Zone> zs = db.zonesOfShop(MainActivity.this, shop[0]);
+                int accent = Ui.shopColor(shop[0]);
+                for (int i = 0; i < zs.size(); i++) {
                     final int idx = i;
+                    final Db.Zone z = zs.get(i);
                     boolean on = zone[0] == idx;
                     TextView chip = Ui.pill(MainActivity.this,
-                            (i + 1) + " • " + Ui.money(fees[i]),
-                            on ? Ui.GREEN : Ui.PANEL, on ? Ui.ON_ACCENT : Ui.INK, 12f);
+                            z.chipText(),
+                            on ? accent : Ui.PANEL, on ? Ui.ON_ACCENT : Ui.INK, 12f);
                     chip.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
                             zone[0] = idx;
-                            feeEt.setText(Ui.money(Prefs.zones(MainActivity.this)[idx]));
+                            feeEt.setText(Ui.money(z.fee));
                             paintZones[0].run();
                         }
                     });
-                    LinearLayout.LayoutParams zp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    zp.setMargins(0, 0, Ui.dp(6), 0);
-                    zoneRow.addView(chip, zp);
+                    if (i > 0) {
+                        zoneRow.addView(Ui.hgap(MainActivity.this, 6));
+                    }
+                    zoneRow.addView(chip);
                 }
             }
         };
@@ -1102,8 +1103,20 @@ public class MainActivity extends Activity {
             shopBtns.get(i).setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    shop[0] = sid;
-                    paintShops.run();
+                    if (shop[0] != sid) {
+                        shop[0] = sid;
+                        List<Db.Zone> zs = db.zonesOfShop(MainActivity.this, shop[0]);
+                        if (zone[0] >= 0) {
+                            if (zone[0] < zs.size()) {
+                                feeEt.setText(Ui.money(zs.get(zone[0]).fee));
+                            } else {
+                                zone[0] = -1;
+                                feeEt.setText("");
+                            }
+                        }
+                        paintShops.run();
+                        paintZones[0].run();
+                    }
                 }
             });
         }

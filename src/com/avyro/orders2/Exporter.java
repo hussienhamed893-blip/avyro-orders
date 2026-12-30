@@ -53,7 +53,7 @@ final class Exporter {
             sb.append(n(o.discount)).append(',');
             sb.append(n(o.payable())).append(',');
             sb.append(n(o.fee)).append(',');
-            sb.append(o.zone > 0 ? String.valueOf(o.zone) : "").append(',');
+            sb.append(o.zone > 0 ? q(Db.zoneDisplay(o.shop, o.zone)) : "").append(',');
             sb.append(o.visa ? "فيزا" : "كاش").append(',');
             sb.append(n(o.total - o.fee)).append(',');
             sb.append(q(o.note)).append('\n');

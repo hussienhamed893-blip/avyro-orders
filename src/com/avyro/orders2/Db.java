@@ -68,6 +68,45 @@ final class Db extends SQLiteOpenHelper {
         return 1000 + shop;
     }
 
+    static final class Zone {
+        int idx;
+        String label = "";
+        double fee;
+
+        Zone(int idx, String label, double fee) {
+            this.idx = idx;
+            this.label = label == null ? "" : label.trim();
+            this.fee = fee;
+        }
+
+        String chipText() {
+            if (label.length() > 0) {
+                return idx + " • " + label + " • " + Ui.money(fee);
+            }
+            return idx + " • " + Ui.money(fee);
+        }
+    }
+
+    private static final Map<Integer, List<Zone>> ZONE_MAP = new LinkedHashMap<>();
+
+    /** Returns formatted zone text for order cards (includes custom zone name when configured). */
+    static String zoneDisplay(int shop, int zoneIdx) {
+        if (zoneIdx <= 0) {
+            return "";
+        }
+        synchronized (ZONE_MAP) {
+            List<Zone> list = ZONE_MAP.get(shop);
+            if (list != null) {
+                for (Zone z : list) {
+                    if (z.idx == zoneIdx && z.label.length() > 0) {
+                        return "منطقة " + zoneIdx + " (" + z.label + ")";
+                    }
+                }
+            }
+        }
+        return "منطقة " + zoneIdx;
+    }
+
     static final class ShiftRow {
         long id;
         String day = "";
@@ -161,7 +200,7 @@ final class Db extends SQLiteOpenHelper {
     }
 
     private Db(Context c) {
-        super(c, "orders2.db", null, 8);
+        super(c, "orders2.db", null, 9);
     }
 
     @Override
@@ -221,7 +260,7 @@ final class Db extends SQLiteOpenHelper {
             safeExec(d, "ALTER TABLE orders ADD COLUMN note TEXT NOT NULL DEFAULT ''");
             safeExec(d, "ALTER TABLE closings ADD COLUMN discount REAL NOT NULL DEFAULT 0");
         }
-        if (a < 8) {
+        if (a < 9) {
             ensureShopsTables(d);
         }
     }
@@ -236,6 +275,12 @@ final class Db extends SQLiteOpenHelper {
                 + "shift INTEGER NOT NULL, shop INTEGER NOT NULL,"
                 + " paid_at INTEGER NOT NULL DEFAULT 0,"
                 + " PRIMARY KEY (shift, shop))");
+        d.execSQL("CREATE TABLE IF NOT EXISTS shop_zones ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + " shop INTEGER NOT NULL, idx INTEGER NOT NULL,"
+                + " label TEXT NOT NULL DEFAULT '',"
+                + " fee REAL NOT NULL DEFAULT 0)");
+        d.execSQL("CREATE INDEX IF NOT EXISTS shop_zones_shop ON shop_zones(shop)");
         safeExec(d, "INSERT OR IGNORE INTO shops (id, name, color_idx, sort_order, active) VALUES (0, 'Benino', 0, 0, 1)");
         safeExec(d, "INSERT OR IGNORE INTO shops (id, name, color_idx, sort_order, active) VALUES (1, 'The Bun', 1, 1, 1)");
     }
@@ -244,6 +289,78 @@ final class Db extends SQLiteOpenHelper {
         SQLiteDatabase d = getWritableDatabase();
         ensureShopsTables(d);
         reloadShops(d);
+        reloadZones(d);
+    }
+
+    private static void reloadZones(SQLiteDatabase d) {
+        Map<Integer, List<Zone>> map = new LinkedHashMap<>();
+        Cursor c = d.rawQuery(
+                "SELECT shop, idx, label, fee FROM shop_zones ORDER BY shop ASC, idx ASC, id ASC", null);
+        while (c.moveToNext()) {
+            int shopId = c.getInt(0);
+            List<Zone> list = map.get(shopId);
+            if (list == null) {
+                list = new ArrayList<>();
+                map.put(shopId, list);
+            }
+            list.add(new Zone(c.getInt(1), c.getString(2), c.getDouble(3)));
+        }
+        c.close();
+        synchronized (ZONE_MAP) {
+            ZONE_MAP.clear();
+            ZONE_MAP.putAll(map);
+        }
+    }
+
+    boolean hasCustomZones(int shopId) {
+        synchronized (ZONE_MAP) {
+            List<Zone> list = ZONE_MAP.get(shopId);
+            return list != null && !list.isEmpty();
+        }
+    }
+
+    List<Zone> zonesOfShop(Context c, int shopId) {
+        List<Zone> out = new ArrayList<>();
+        synchronized (ZONE_MAP) {
+            List<Zone> list = ZONE_MAP.get(shopId);
+            if (list != null && !list.isEmpty()) {
+                for (Zone z : list) {
+                    out.add(new Zone(z.idx, z.label, z.fee));
+                }
+                return out;
+            }
+        }
+        double[] def = Prefs.zones(c);
+        for (int i = 0; i < def.length; i++) {
+            out.add(new Zone(i + 1, "", def[i]));
+        }
+        return out;
+    }
+
+    void saveZonesOfShop(int shopId, List<Zone> zones) {
+        SQLiteDatabase d = getWritableDatabase();
+        d.beginTransaction();
+        try {
+            d.delete("shop_zones", "shop = ?", new String[]{String.valueOf(shopId)});
+            for (int i = 0; i < zones.size(); i++) {
+                Zone z = zones.get(i);
+                ContentValues v = new ContentValues();
+                v.put("shop", shopId);
+                v.put("idx", i + 1);
+                v.put("label", z.label == null ? "" : z.label.trim());
+                v.put("fee", Math.max(0, r2(z.fee)));
+                d.insert("shop_zones", null, v);
+            }
+            d.setTransactionSuccessful();
+        } finally {
+            d.endTransaction();
+        }
+        reloadZones(d);
+    }
+
+    void copyZones(Context c, int fromShopId, int toShopId) {
+        List<Zone> src = zonesOfShop(c, fromShopId);
+        saveZonesOfShop(toShopId, src);
     }
 
     private static void reloadShops(SQLiteDatabase d) {
@@ -353,8 +470,10 @@ final class Db extends SQLiteOpenHelper {
 
     void deleteShopPermanent(int id) {
         SQLiteDatabase d = getWritableDatabase();
+        d.delete("shop_zones", "shop = ?", new String[]{String.valueOf(id)});
         d.delete("shops", "id = ?", new String[]{String.valueOf(id)});
         reloadShops(d);
+        reloadZones(d);
     }
 
     private static void safeExec(SQLiteDatabase d, String sql) {

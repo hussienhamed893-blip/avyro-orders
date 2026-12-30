@@ -351,7 +351,7 @@ final class Ui {
         }
         sub.append(Shift.time(o.ts));
         if (o.zone > 0) {
-            sub.append(" • منطقة ").append(o.zone);
+            sub.append(" • ").append(Db.zoneDisplay(o.shop, o.zone));
         }
         sub.append(" • توصيل ").append(eg(o.fee));
         LinearLayout bottom = row(c);
@@ -434,9 +434,8 @@ final class Ui {
         head.setGravity(Gravity.CENTER_VERTICAL);
         View dot = new View(c);
         dot.setBackground(box(shopColor(shop), 6, 0, 0));
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(9), dp(9));
-        dotParams.setMargins(0, 0, dp(8), 0);
-        head.addView(dot, dotParams);
+        head.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
+        head.addView(hgap(c, 8));
         head.addView(tv(c, Db.name(shop), 14.5f, shopColor(shop), true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(tv(c, count + " أوردر", 12f, MUTED, false));
