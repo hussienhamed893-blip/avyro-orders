@@ -30,7 +30,6 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private static final long HOUR = 3600000L;
-    private static final long IDLE = 4 * HOUR;
     private static final long LATE = 2 * HOUR;
 
     private Db db;
@@ -126,7 +125,6 @@ public class MainActivity extends Activity {
     }
 
     private void render(boolean animate) {
-        autoClose();
         Db.ShiftRow shift = db.openShift();
         Db.Totals b = new Db.Totals();
         Db.Totals z = new Db.Totals();
@@ -353,18 +351,25 @@ public class MainActivity extends Activity {
         }
         long base = Math.max(Math.max(db.lastOrderTs(shift.id), shift.started), shift.keep);
         long idle = System.currentTimeMillis() - base;
-        if (idle < HOUR) {
+        boolean prevDay = !shift.day.equals(Shift.today());
+        if (!prevDay && idle < HOUR) {
             return;
         }
-        boolean late = idle >= LATE || !shift.day.equals(Shift.today());
+        boolean late = idle >= LATE || prevDay;
         LinearLayout card = Ui.card(this);
         card.setBackground(Ui.box(Ui.WARN_SOFT, 18, 0, 0));
-        card.addView(Ui.tv(this, late ? "الشفت لسه مفتوح ومحتاج تقفيلة" : "مفيش أوردر من ساعة", 13f, Ui.WARN, true));
+        card.addView(Ui.tv(this,
+                prevDay ? "تنبيه: الشفت ده من " + Shift.label(shift.day) + " ولسه مفتوح"
+                        : (late ? "الشفت لسه مفتوح — اقفله لما تخلص" : "مفيش أوردر من ساعة"),
+                13f, Ui.WARN, true));
         long hCount = idle / HOUR;
         String hours = hCount <= 1 ? "ساعة"
                 : (hCount == 2 ? "ساعتين"
                 : (hCount <= 10 ? hCount + " ساعات" : hCount + " ساعة"));
-        card.addView(Ui.tv(this, "آخر أوردر كان من " + hours + " — الأرقام لسه متسجلة على الشفت.", 12f, Ui.WARN, false));
+        card.addView(Ui.tv(this,
+                prevDay ? "لو هتبدأ شغل يوم جديد، قفّل الشفت القديم الأول عشان أوردرات النهاردة ماتتحسبش على امبارح."
+                        : "آخر أوردر كان من " + hours + " — الشفت مش هيقفل لوحده غير لما تقفله إنت.",
+                12f, Ui.WARN, false));
         card.addView(Ui.gap(this, 10));
         LinearLayout actions = Ui.row(this);
         if (late) {
@@ -376,18 +381,22 @@ public class MainActivity extends Activity {
                 }
             });
             actions.addView(close, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            actions.addView(Ui.hgap(this, 8));
-        }
-        TextView keep = Ui.button(this, "لسه في الشفت", Ui.CARD, Ui.INK, 13f);
-        keep.setBackground(Ui.ripple(Ui.CARD, 14, Ui.LINE, 1));
-        keep.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                db.keepAlive(shift.id);
-                render(false);
+            if (!prevDay) {
+                actions.addView(Ui.hgap(this, 8));
             }
-        });
-        actions.addView(keep, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        if (!prevDay) {
+            TextView keep = Ui.button(this, "لسه في الشفت", Ui.CARD, Ui.INK, 13f);
+            keep.setBackground(Ui.ripple(Ui.CARD, 14, Ui.LINE, 1));
+            keep.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    db.keepAlive(shift.id);
+                    render(false);
+                }
+            });
+            actions.addView(keep, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
         card.addView(actions);
         root.addView(Ui.gap(this, 10));
         root.addView(card);
@@ -1295,24 +1304,5 @@ public class MainActivity extends Activity {
         render(true);
     }
 
-    /** Four idle hours close the shift automatically when this screen draws. */
-    private void autoClose() {
-        Db.ShiftRow s = db.openShift();
-        if (s == null) {
-            return;
-        }
-        Db.Totals t = db.totalsOfShift(s.id);
-        long now = System.currentTimeMillis();
-        if (t.n == 0 || db.pendingCount(s.id) > 0) {
-            return;
-        }
-        long base = Math.max(Math.max(db.lastOrderTs(s.id), s.started), s.keep);
-        if (now - s.started < HOUR || now - base < IDLE) {
-            return;
-        }
-        String label = "تقفيلة " + Shift.label(s.day) + " - " + Shift.time(now);
-        db.closeShift(s.id, t, label);
-        Exporter.backup(this);
-        notice = "الشفت اتقفل لوحده بعد 4 ساعات من غير أوردر — التقفيلة محفوظة.";
-    }
+    // Automatic 4-hour shift closing is intentionally disabled so shifts remain open until closed manually.
 }
