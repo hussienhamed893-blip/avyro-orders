@@ -126,23 +126,35 @@ public class MainActivity extends Activity {
 
     private void render(boolean animate) {
         Db.ShiftRow shift = db.openShift();
-        Db.Totals b = new Db.Totals();
-        Db.Totals z = new Db.Totals();
+        int pending = db.pendingCount();
+        java.util.Map<Integer, Db.Totals> byShop = new java.util.LinkedHashMap<>();
+        for (Db.Shop s : db.activeShops()) {
+            byShop.put(s.id, new Db.Totals());
+        }
         Db.Totals all = new Db.Totals();
         if (shift != null) {
             for (Db.Order o : db.ordersOfShift(shift.id, Db.NEW)) {
-                (o.shop == Db.SHOP_B ? b : z).add(o);
+                Db.Totals t = byShop.get(o.shop);
+                if (t == null) {
+                    t = new Db.Totals();
+                    byShop.put(o.shop, t);
+                }
+                t.add(o);
                 all.add(o);
             }
         }
-        b.finish();
-        z.finish();
+        for (Db.Totals t : byShop.values()) {
+            t.finish();
+        }
         all.finish();
 
         root.removeAllViews();
-        header(shift);
+        header(shift, pending);
         if (notice != null) {
             noticeCard(notice);
+        }
+        if (pending > 0) {
+            pendingBanner(pending);
         }
         root.addView(Ui.gap(this, 12));
         shiftBar(shift, all);
@@ -155,21 +167,21 @@ public class MainActivity extends Activity {
             lastGoalProgress = 0f;
         } else {
             root.addView(Ui.gap(this, 12));
-            heroCard(b, z, all, shift, animate);
+            heroCard(byShop, all, shift, animate);
             root.addView(Ui.gap(this, 14));
             shopsHeader(shift, all.n);
-            root.addView(Ui.gap(this, 10));
-            shopCard(Db.name(Db.SHOP_B), b, shift, Db.SHOP_B);
-            root.addView(Ui.gap(this, 10));
-            shopCard(Db.name(Db.SHOP_Z), z, shift, Db.SHOP_Z);
+            for (java.util.Map.Entry<Integer, Db.Totals> e : byShop.entrySet()) {
+                root.addView(Ui.gap(this, 10));
+                shopCard(Db.name(e.getKey()), e.getValue(), shift, e.getKey());
+            }
         }
 
         pulseNextShop = false;
         lastToggledShop = -1;
-        renderBottomDock(db.pendingCount());
+        renderBottomDock();
     }
 
-    private void header(Db.ShiftRow shift) {
+    private void header(Db.ShiftRow shift, int pending) {
         LinearLayout row = Ui.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
@@ -179,22 +191,53 @@ public class MainActivity extends Activity {
         col.addView(Ui.tv(this, Shift.label(day) + " • محفوظ محلياً", 12f, Ui.MUTED, false));
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        FrameLayout settingsBtn = new FrameLayout(this);
-        settingsBtn.setBackground(Ui.ripple(Ui.CARD, 13, Ui.LINE, 1));
-        settingsBtn.setClickable(true);
-        settingsBtn.setContentDescription("الإعدادات");
-        View gear = Ui.icon(this, "settings", Ui.MUTED, 19);
-        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(Ui.dp(19), Ui.dp(19));
-        gp.gravity = Gravity.CENTER;
-        settingsBtn.addView(gear, gp);
-        settingsBtn.setOnClickListener(new View.OnClickListener() {
+        FrameLayout reviewBtn = new FrameLayout(this);
+        reviewBtn.setBackground(Ui.ripple(pending > 0 ? Ui.DANGER_SOFT : Ui.CARD, 13,
+                pending > 0 ? Ui.DANGER : Ui.LINE, 1));
+        reviewBtn.setClickable(true);
+        reviewBtn.setContentDescription("المراجعة");
+        View ic = Ui.icon(this, "review", pending > 0 ? Ui.DANGER : Ui.MUTED, 19);
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(19), Ui.dp(19));
+        ip.gravity = Gravity.CENTER;
+        reviewBtn.addView(ic, ip);
+        if (pending > 0) {
+            TextView b = Ui.tv(this, pending > 9 ? "9+" : String.valueOf(pending), 9.5f, 0xFFFFFFFF, true);
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(Ui.box(Ui.DANGER, 99, 0, 0));
+            b.setPadding(Ui.dp(4), 0, Ui.dp(4), 0);
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(15));
+            bp.gravity = Gravity.TOP | Gravity.LEFT;
+            reviewBtn.addView(b, bp);
+        }
+        reviewBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                startActivity(new Intent(MainActivity.this, ReviewActivity.class));
             }
         });
-        row.addView(settingsBtn, new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40)));
+        row.addView(reviewBtn, new LinearLayout.LayoutParams(Ui.dp(42), Ui.dp(42)));
         root.addView(row);
+    }
+
+    private void pendingBanner(int pending) {
+        LinearLayout card = Ui.row(this);
+        card.setBackground(Ui.ripple(Ui.DANGER_SOFT, 16, Ui.DANGER, 1));
+        card.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(10));
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setClickable(true);
+        card.addView(Ui.tv(this,
+                "فيه " + pending + " أوردر في «المراجعة» — اضغط للمراجعة", 12.5f, Ui.DANGER, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(Ui.tv(this, "فتح", 12f, Ui.DANGER, true));
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, ReviewActivity.class));
+            }
+        });
+        root.addView(Ui.gap(this, 10));
+        root.addView(card);
     }
 
     private void noticeCard(String text) {
@@ -402,13 +445,12 @@ public class MainActivity extends Activity {
         root.addView(card);
     }
 
-    private void heroCard(Db.Totals b, Db.Totals z, Db.Totals all, final Db.ShiftRow shift, boolean animate) {
+    private void heroCard(java.util.Map<Integer, Db.Totals> byShop, Db.Totals all, final Db.ShiftRow shift, boolean animate) {
         double owed = 0;
-        if (!shift.paid(Db.SHOP_B)) {
-            owed += b.net;
-        }
-        if (!shift.paid(Db.SHOP_Z)) {
-            owed += z.net;
+        for (java.util.Map.Entry<Integer, Db.Totals> e : byShop.entrySet()) {
+            if (!shift.paid(e.getKey())) {
+                owed += e.getValue().net;
+            }
         }
         double mainValue = Db.r2(owed);
 
@@ -704,9 +746,10 @@ public class MainActivity extends Activity {
 
     /** Bottom sheet showing orders in the currently open shift with quick filter chips. */
     private void showShiftOrdersSheet(final Db.ShiftRow shift, final int initialShop) {
+        final int fAll = 0, fCash = 1, fVisa = 2, fDisc = 3, fShopBase = 100;
         final LinearLayout content = Ui.column(this);
         final Dialog[] ref = new Dialog[1];
-        final int[] filter = {initialShop == Db.SHOP_B ? 1 : (initialShop == Db.SHOP_Z ? 2 : 0)};
+        final int[] filter = {initialShop >= 0 ? fShopBase + initialShop : fAll};
 
         final Runnable[] redraw = new Runnable[1];
         redraw[0] = new Runnable() {
@@ -716,12 +759,11 @@ public class MainActivity extends Activity {
                 List<Db.Order> raw = db.ordersOfShift(shift.id, Db.NEW);
                 List<Db.Order> shown = new ArrayList<>();
                 for (Db.Order o : raw) {
-                    if (filter[0] == 0) shown.add(o);
-                    else if (filter[0] == 1 && o.shop == Db.SHOP_B) shown.add(o);
-                    else if (filter[0] == 2 && o.shop == Db.SHOP_Z) shown.add(o);
-                    else if (filter[0] == 3 && !o.visa) shown.add(o);
-                    else if (filter[0] == 4 && o.visa) shown.add(o);
-                    else if (filter[0] == 5 && o.discount > 0) shown.add(o);
+                    if (filter[0] == fAll) shown.add(o);
+                    else if (filter[0] >= fShopBase && o.shop == (filter[0] - fShopBase)) shown.add(o);
+                    else if (filter[0] == fCash && !o.visa) shown.add(o);
+                    else if (filter[0] == fVisa && o.visa) shown.add(o);
+                    else if (filter[0] == fDisc && o.discount > 0) shown.add(o);
                 }
 
                 LinearLayout head = Ui.row(MainActivity.this);
@@ -746,21 +788,39 @@ public class MainActivity extends Activity {
                 content.addView(head);
                 content.addView(Ui.gap(MainActivity.this, 10));
 
-                // Quick filter chips
+                // Quick dynamic filter chips
                 HorizontalScrollView hsv = new HorizontalScrollView(MainActivity.this);
                 hsv.setHorizontalScrollBarEnabled(false);
                 LinearLayout chipRow = Ui.row(MainActivity.this);
-                String[] labels = {"الكل", Db.name(Db.SHOP_B), Db.name(Db.SHOP_Z), "كاش", "فيزا", "بخصم"};
-                int[] colors = {Ui.GREEN, Ui.GREEN, Ui.PURPLE, Ui.CASH, Ui.VISA, Ui.CASH};
-                for (int i = 0; i < labels.length; i++) {
-                    final int idx = i;
-                    boolean on = filter[0] == idx;
-                    TextView ch = Ui.pill(MainActivity.this, labels[i],
-                            on ? colors[i] : Ui.PANEL, on ? Ui.ON_ACCENT : Ui.INK, 12f);
+                java.util.LinkedHashSet<Integer> shopIds = new java.util.LinkedHashSet<>();
+                for (Db.Shop s : db.activeShops()) {
+                    shopIds.add(s.id);
+                }
+                for (Db.Order o : raw) {
+                    shopIds.add(o.shop);
+                }
+                List<Integer> fIds = new ArrayList<>();
+                List<String> fLabels = new ArrayList<>();
+                List<Integer> fColors = new ArrayList<>();
+                fIds.add(fAll); fLabels.add("الكل"); fColors.add(Ui.GREEN);
+                for (int sid : shopIds) {
+                    fIds.add(fShopBase + sid);
+                    fLabels.add(Db.name(sid));
+                    fColors.add(Ui.shopColor(sid));
+                }
+                fIds.add(fCash); fLabels.add("كاش"); fColors.add(Ui.CASH);
+                fIds.add(fVisa); fLabels.add("فيزا"); fColors.add(Ui.VISA);
+                fIds.add(fDisc); fLabels.add("بخصم"); fColors.add(Ui.CASH);
+
+                for (int i = 0; i < fIds.size(); i++) {
+                    final int fid = fIds.get(i);
+                    boolean on = filter[0] == fid;
+                    TextView ch = Ui.pill(MainActivity.this, fLabels.get(i),
+                            on ? fColors.get(i) : Ui.PANEL, on ? Ui.ON_ACCENT : Ui.INK, 12f);
                     ch.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            filter[0] = idx;
+                            filter[0] = fid;
                             redraw[0].run();
                         }
                     });
@@ -839,7 +899,12 @@ public class MainActivity extends Activity {
 
     /** Fast 1-handed modal bottom sheet to add an order in seconds right over Home. */
     private void showQuickAddSheet() {
-        final int[] shop = {Prefs.shop(this)};
+        final List<Db.Shop> activeShops = db.activeShops();
+        int initialShop = Prefs.shop(this);
+        if (!db.isShopActive(initialShop)) {
+            initialShop = db.firstActiveShopId();
+        }
+        final int[] shop = {initialShop};
         final int[] zone = {-1};
         final boolean[] visa = {false};
 
@@ -887,16 +952,29 @@ public class MainActivity extends Activity {
         content.addView(head);
         content.addView(Ui.gap(this, 10));
 
-        // Shop tabs
+        // Dynamic shop tabs (equal width for 1-2 shops, horizontal scroll for 3+)
         LinearLayout tabs = Ui.row(this);
-        final TextView tabB = Ui.pill(this, Db.name(Db.SHOP_B), Ui.PANEL, Ui.INK, 13.5f);
-        final TextView tabZ = Ui.pill(this, Db.name(Db.SHOP_Z), Ui.PANEL, Ui.INK, 13.5f);
-        tabB.setPadding(0, Ui.dp(10), 0, Ui.dp(10));
-        tabZ.setPadding(0, Ui.dp(10), 0, Ui.dp(10));
-        tabs.addView(tabB, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        tabs.addView(Ui.hgap(this, 8));
-        tabs.addView(tabZ, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        content.addView(tabs);
+        final List<TextView> shopBtns = new ArrayList<>();
+        boolean scrollShops = activeShops.size() > 2;
+        for (int i = 0; i < activeShops.size(); i++) {
+            final Db.Shop s = activeShops.get(i);
+            TextView tab = Ui.pill(this, s.name, Ui.PANEL, Ui.INK, 13.5f);
+            tab.setPadding(scrollShops ? Ui.dp(16) : 0, Ui.dp(10), scrollShops ? Ui.dp(16) : 0, Ui.dp(10));
+            LinearLayout.LayoutParams lp = scrollShops
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) tabs.addView(Ui.hgap(this, 8));
+            tabs.addView(tab, lp);
+            shopBtns.add(tab);
+        }
+        if (scrollShops) {
+            HorizontalScrollView shv = new HorizontalScrollView(this);
+            shv.setHorizontalScrollBarEnabled(false);
+            shv.addView(tabs);
+            content.addView(shv);
+        } else {
+            content.addView(tabs);
+        }
         content.addView(Ui.gap(this, 10));
 
         // Invoice + Total side by side for speed
@@ -973,11 +1051,13 @@ public class MainActivity extends Activity {
         final Runnable paintShops = new Runnable() {
             @Override
             public void run() {
-                boolean isB = shop[0] == Db.SHOP_B;
-                tabB.setBackground(Ui.ripple(isB ? Ui.shopColor(Db.SHOP_B) : Ui.PANEL, 12, 0, 0));
-                tabB.setTextColor(isB ? Ui.ON_ACCENT : Ui.INK);
-                tabZ.setBackground(Ui.ripple(!isB ? Ui.shopColor(Db.SHOP_Z) : Ui.PANEL, 12, 0, 0));
-                tabZ.setTextColor(!isB ? Ui.ON_ACCENT : Ui.INK);
+                for (int i = 0; i < activeShops.size(); i++) {
+                    Db.Shop s = activeShops.get(i);
+                    boolean on = shop[0] == s.id;
+                    TextView tv = shopBtns.get(i);
+                    tv.setBackground(Ui.ripple(on ? Ui.shopColor(s.id) : Ui.PANEL, 12, 0, 0));
+                    tv.setTextColor(on ? Ui.ON_ACCENT : Ui.INK);
+                }
             }
         };
         final Runnable paintPay = new Runnable() {
@@ -1017,20 +1097,16 @@ public class MainActivity extends Activity {
             }
         };
 
-        tabB.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                shop[0] = Db.SHOP_B;
-                paintShops.run();
-            }
-        });
-        tabZ.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                shop[0] = Db.SHOP_Z;
-                paintShops.run();
-            }
-        });
+        for (int i = 0; i < activeShops.size(); i++) {
+            final int sid = activeShops.get(i).id;
+            shopBtns.get(i).setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    shop[0] = sid;
+                    paintShops.run();
+                }
+            });
+        }
         pCash.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1142,19 +1218,19 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    private void renderBottomDock(int pending) {
+    private void renderBottomDock() {
         bottomDock.removeAllViews();
         bottomDock.setBackgroundColor(Ui.CARD);
         bottomDock.addView(Ui.divider(this));
 
         LinearLayout pad = Ui.column(this);
-        pad.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(8));
+        pad.setPadding(Ui.dp(14), Ui.dp(9), Ui.dp(14), Ui.dp(9));
 
         // Primary sticky CTA opens Quick-Add modal bottom sheet
         LinearLayout cta = Ui.row(this);
         cta.setBackground(Ui.ripple(Ui.GREEN, 14, 0, 0));
         cta.setGravity(Gravity.CENTER);
-        cta.setPadding(Ui.dp(16), Ui.dp(13), Ui.dp(16), Ui.dp(13));
+        cta.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
         cta.setClickable(true);
         cta.addView(Ui.icon(this, "plus", Ui.ON_ACCENT, 19));
         cta.addView(Ui.hgap(this, 6));
@@ -1168,77 +1244,8 @@ public class MainActivity extends Activity {
             }
         });
         pad.addView(cta);
-
-        pad.addView(Ui.gap(this, 8));
-
-        LinearLayout nav = Ui.row(this);
-        nav.addView(navItem("home", "اليوم", true, 0, null), navWeight());
-        nav.addView(navItem("calendar", "التقويم", false, 0, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, CalendarActivity.class));
-            }
-        }), navWeight());
-        nav.addView(navItem("search", "بحث", false, 0, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, SearchActivity.class));
-            }
-        }), navWeight());
-        nav.addView(navItem("review", "المراجعة", false, pending, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, ReviewActivity.class));
-            }
-        }), navWeight());
-        nav.addView(navItem("stats", "تقارير", false, 0, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, StatsActivity.class));
-            }
-        }), navWeight());
-        pad.addView(nav);
-
         bottomDock.addView(pad);
-    }
-
-    private static LinearLayout.LayoutParams navWeight() {
-        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-    }
-
-    private View navItem(String kind, String label, boolean active, int badge, View.OnClickListener click) {
-        LinearLayout item = Ui.column(this);
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(Ui.dp(2), Ui.dp(5), Ui.dp(2), Ui.dp(3));
-        item.setBackground(Ui.ripple(0x00000000, 12, 0, 0));
-
-        FrameLayout iconBox = new FrameLayout(this);
-        View ic = Ui.icon(this, kind, active ? Ui.GREEN : Ui.MUTED, 19);
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(19), Ui.dp(19));
-        ip.gravity = Gravity.CENTER;
-        iconBox.addView(ic, ip);
-
-        if (badge > 0) {
-            TextView b = Ui.tv(this, badge > 9 ? "9+" : String.valueOf(badge), 10f, 0xFFFFFFFF, true);
-            b.setGravity(Gravity.CENTER);
-            b.setBackground(Ui.box(Ui.DANGER, 99, 0, 0));
-            b.setPadding(Ui.dp(4), 0, Ui.dp(4), 0);
-            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(15));
-            bp.gravity = Gravity.TOP | Gravity.LEFT;
-            iconBox.addView(b, bp);
-        }
-
-        item.addView(iconBox, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(22)));
-        TextView tv = Ui.tv(this, label, 11.5f, active ? Ui.GREEN : Ui.MUTED, active);
-        tv.setGravity(Gravity.CENTER);
-        item.addView(tv);
-
-        if (click != null) {
-            item.setClickable(true);
-            item.setOnClickListener(click);
-        }
-        return item;
+        bottomDock.addView(Ui.bottomNav(this, Ui.TAB_HOME));
     }
 
     private void askOpen() {

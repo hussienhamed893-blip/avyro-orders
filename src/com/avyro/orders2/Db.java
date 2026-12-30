@@ -27,9 +27,45 @@ final class Db extends SQLiteOpenHelper {
     static final int NEW = 0;
     static final int REVIEW = 1;
 
-    /** The names he chose for the two restaurants, spelled the same everywhere. */
+    static final class Shop {
+        int id;
+        String name = "";
+        int colorIdx;
+        int sortOrder;
+        boolean active = true;
+    }
+
+    private static final Map<Integer, Shop> SHOP_MAP = new LinkedHashMap<>();
+    private static List<Shop> SHOP_LIST = new ArrayList<>();
+
     static String name(int shop) {
-        return shop == SHOP_Z ? "The Bun" : "Benino";
+        synchronized (SHOP_MAP) {
+            Shop s = SHOP_MAP.get(shop);
+            if (s != null && s.name != null && s.name.length() > 0) {
+                return s.name;
+            }
+        }
+        return shop == SHOP_Z ? "The Bun" : (shop == SHOP_B ? "Benino" : "مطعم " + (shop + 1));
+    }
+
+    static int colorIdx(int shop) {
+        synchronized (SHOP_MAP) {
+            Shop s = SHOP_MAP.get(shop);
+            if (s != null) {
+                return s.colorIdx;
+            }
+        }
+        return shop == SHOP_Z ? 1 : (shop == SHOP_B ? 0 : Math.abs(shop));
+    }
+
+    static int shopOrder(int shop) {
+        synchronized (SHOP_MAP) {
+            Shop s = SHOP_MAP.get(shop);
+            if (s != null) {
+                return s.sortOrder;
+            }
+        }
+        return 1000 + shop;
     }
 
     static final class ShiftRow {
@@ -40,9 +76,13 @@ final class Db extends SQLiteOpenHelper {
         long keep;
         long paidB;
         long paidZ;
+        final Set<Integer> paidShops = new HashSet<>();
 
         boolean paid(int shop) {
-            return (shop == SHOP_Z ? paidZ : paidB) > 0;
+            if (paidShops.contains(shop)) {
+                return true;
+            }
+            return (shop == SHOP_Z ? paidZ : (shop == SHOP_B ? paidB : 0)) > 0;
         }
     }
 
@@ -115,12 +155,13 @@ final class Db extends SQLiteOpenHelper {
     static synchronized Db get(Context c) {
         if (one == null) {
             one = new Db(c.getApplicationContext());
+            one.ensureShopsReady();
         }
         return one;
     }
 
     private Db(Context c) {
-        super(c, "orders2.db", null, 7);
+        super(c, "orders2.db", null, 8);
     }
 
     @Override
@@ -151,6 +192,7 @@ final class Db extends SQLiteOpenHelper {
                 + " fee REAL NOT NULL DEFAULT 0, visa REAL NOT NULL DEFAULT 0,"
                 + " cash REAL NOT NULL DEFAULT 0, net REAL NOT NULL DEFAULT 0,"
                 + " label TEXT NOT NULL DEFAULT '')");
+        ensureShopsTables(d);
     }
 
     @Override
@@ -179,6 +221,140 @@ final class Db extends SQLiteOpenHelper {
             safeExec(d, "ALTER TABLE orders ADD COLUMN note TEXT NOT NULL DEFAULT ''");
             safeExec(d, "ALTER TABLE closings ADD COLUMN discount REAL NOT NULL DEFAULT 0");
         }
+        if (a < 8) {
+            ensureShopsTables(d);
+        }
+    }
+
+    private static void ensureShopsTables(SQLiteDatabase d) {
+        d.execSQL("CREATE TABLE IF NOT EXISTS shops ("
+                + "id INTEGER PRIMARY KEY, name TEXT NOT NULL,"
+                + " color_idx INTEGER NOT NULL DEFAULT 0,"
+                + " sort_order INTEGER NOT NULL DEFAULT 0,"
+                + " active INTEGER NOT NULL DEFAULT 1)");
+        d.execSQL("CREATE TABLE IF NOT EXISTS shift_paid ("
+                + "shift INTEGER NOT NULL, shop INTEGER NOT NULL,"
+                + " paid_at INTEGER NOT NULL DEFAULT 0,"
+                + " PRIMARY KEY (shift, shop))");
+        safeExec(d, "INSERT OR IGNORE INTO shops (id, name, color_idx, sort_order, active) VALUES (0, 'Benino', 0, 0, 1)");
+        safeExec(d, "INSERT OR IGNORE INTO shops (id, name, color_idx, sort_order, active) VALUES (1, 'The Bun', 1, 1, 1)");
+    }
+
+    private void ensureShopsReady() {
+        SQLiteDatabase d = getWritableDatabase();
+        ensureShopsTables(d);
+        reloadShops(d);
+    }
+
+    private static void reloadShops(SQLiteDatabase d) {
+        List<Shop> list = new ArrayList<>();
+        Map<Integer, Shop> map = new LinkedHashMap<>();
+        Cursor c = d.rawQuery(
+                "SELECT id, name, color_idx, sort_order, active FROM shops ORDER BY sort_order ASC, id ASC", null);
+        while (c.moveToNext()) {
+            Shop s = new Shop();
+            s.id = c.getInt(0);
+            s.name = c.getString(1);
+            s.colorIdx = c.getInt(2);
+            s.sortOrder = c.getInt(3);
+            s.active = c.getInt(4) != 0;
+            list.add(s);
+            map.put(s.id, s);
+        }
+        c.close();
+        synchronized (SHOP_MAP) {
+            SHOP_MAP.clear();
+            SHOP_MAP.putAll(map);
+            SHOP_LIST = list;
+        }
+    }
+
+    List<Shop> allShops() {
+        synchronized (SHOP_MAP) {
+            return new ArrayList<>(SHOP_LIST);
+        }
+    }
+
+    List<Shop> activeShops() {
+        List<Shop> out = new ArrayList<>();
+        synchronized (SHOP_MAP) {
+            for (Shop s : SHOP_LIST) {
+                if (s.active) {
+                    out.add(s);
+                }
+            }
+        }
+        return out;
+    }
+
+    int firstActiveShopId() {
+        synchronized (SHOP_MAP) {
+            for (Shop s : SHOP_LIST) {
+                if (s.active) {
+                    return s.id;
+                }
+            }
+        }
+        return SHOP_B;
+    }
+
+    boolean isShopActive(int id) {
+        synchronized (SHOP_MAP) {
+            Shop s = SHOP_MAP.get(id);
+            return s != null && s.active;
+        }
+    }
+
+    int addShop(String name, int colorIdx) {
+        SQLiteDatabase d = getWritableDatabase();
+        int nextId = 0;
+        int nextSort = 0;
+        Cursor c = d.rawQuery("SELECT COALESCE(MAX(id), -1), COALESCE(MAX(sort_order), -1) FROM shops", null);
+        if (c.moveToFirst()) {
+            nextId = c.getInt(0) + 1;
+            nextSort = c.getInt(1) + 1;
+        }
+        c.close();
+        ContentValues v = new ContentValues();
+        v.put("id", nextId);
+        v.put("name", name.trim());
+        v.put("color_idx", colorIdx);
+        v.put("sort_order", nextSort);
+        v.put("active", 1);
+        d.insert("shops", null, v);
+        reloadShops(d);
+        return nextId;
+    }
+
+    void updateShop(int id, String name, int colorIdx) {
+        SQLiteDatabase d = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("name", name.trim());
+        v.put("color_idx", colorIdx);
+        d.update("shops", v, "id = ?", new String[]{String.valueOf(id)});
+        reloadShops(d);
+    }
+
+    void setShopActive(int id, boolean active) {
+        SQLiteDatabase d = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("active", active ? 1 : 0);
+        d.update("shops", v, "id = ?", new String[]{String.valueOf(id)});
+        reloadShops(d);
+    }
+
+    int countOrdersOfShop(int id) {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM orders WHERE shop = ?", new String[]{String.valueOf(id)});
+        int n = c.moveToFirst() ? c.getInt(0) : 0;
+        c.close();
+        return n;
+    }
+
+    void deleteShopPermanent(int id) {
+        SQLiteDatabase d = getWritableDatabase();
+        d.delete("shops", "id = ?", new String[]{String.valueOf(id)});
+        reloadShops(d);
     }
 
     private static void safeExec(SQLiteDatabase d, String sql) {
@@ -217,6 +393,9 @@ final class Db extends SQLiteOpenHelper {
                         + " ORDER BY id DESC LIMIT 1", null);
         ShiftRow s = c.moveToFirst() ? shift(c) : null;
         c.close();
+        if (s != null) {
+            loadPaidShops(s);
+        }
         return s;
     }
 
@@ -232,11 +411,35 @@ final class Db extends SQLiteOpenHelper {
         return s;
     }
 
+    private void loadPaidShops(ShiftRow s) {
+        if (s.paidB > 0) {
+            s.paidShops.add(SHOP_B);
+        }
+        if (s.paidZ > 0) {
+            s.paidShops.add(SHOP_Z);
+        }
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT shop, paid_at FROM shift_paid WHERE shift = ?",
+                new String[]{String.valueOf(s.id)});
+        while (c.moveToNext()) {
+            int shopId = c.getInt(0);
+            if (c.getLong(1) > 0) {
+                s.paidShops.add(shopId);
+            } else {
+                s.paidShops.remove(shopId);
+            }
+        }
+        c.close();
+    }
+
     ShiftRow shift(long id) {
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT id, day, started, closed, keepalive, paid_b, paid_z FROM shifts WHERE id = ?", new String[]{String.valueOf(id)});
         ShiftRow s = c.moveToFirst() ? shift(c) : null;
         c.close();
+        if (s != null) {
+            loadPaidShops(s);
+        }
         return s;
     }
 
@@ -259,9 +462,18 @@ final class Db extends SQLiteOpenHelper {
     }
 
     void setPaid(long shiftId, int shop, boolean paid) {
-        ContentValues v = new ContentValues();
-        v.put(shop == SHOP_Z ? "paid_z" : "paid_b", paid ? System.currentTimeMillis() : 0);
-        getWritableDatabase().update("shifts", v, "id = ?", new String[]{String.valueOf(shiftId)});
+        long ts = paid ? System.currentTimeMillis() : 0;
+        SQLiteDatabase d = getWritableDatabase();
+        ContentValues pv = new ContentValues();
+        pv.put("shift", shiftId);
+        pv.put("shop", shop);
+        pv.put("paid_at", ts);
+        d.insertWithOnConflict("shift_paid", null, pv, SQLiteDatabase.CONFLICT_REPLACE);
+        if (shop == SHOP_B || shop == SHOP_Z) {
+            ContentValues v = new ContentValues();
+            v.put(shop == SHOP_Z ? "paid_z" : "paid_b", ts);
+            d.update("shifts", v, "id = ?", new String[]{String.valueOf(shiftId)});
+        }
     }
 
     /** Marks the shift as still active so the idle banner and auto-close timer reset. */

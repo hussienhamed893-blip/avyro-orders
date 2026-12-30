@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -32,8 +33,13 @@ import android.widget.TextView;
 
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Shared design system: two harmonious themes (Obsidian Calm dark default and Daylight high-contrast),
@@ -174,13 +180,35 @@ final class Ui {
         return Math.round(v * density);
     }
 
-    /** Benino and The Bun each have one colour, used everywhere they appear. */
+    static final int SHOP_COLOR_COUNT = 8;
+
+    static int shopPaletteColor(int idx) {
+        int i = ((idx % SHOP_COLOR_COUNT) + SHOP_COLOR_COUNT) % SHOP_COLOR_COUNT;
+        if (light) {
+            int[] c = {GREEN, PURPLE, 0xFF0284C7, 0xFFB45309, 0xFFE11D48, 0xFF0D9488, 0xFF4F46E5, 0xFFDB2777};
+            return c[i];
+        }
+        int[] c = {GREEN, PURPLE, 0xFF38BDF8, 0xFFF59E0B, 0xFFFB7185, 0xFF2DD4BF, 0xFF818CF8, 0xFFF472B6};
+        return c[i];
+    }
+
+    static int shopPaletteSoft(int idx) {
+        int i = ((idx % SHOP_COLOR_COUNT) + SHOP_COLOR_COUNT) % SHOP_COLOR_COUNT;
+        if (light) {
+            int[] c = {GREEN_SOFT, PURPLE_SOFT, 0xFFE0F2FE, 0xFFFEF3C7, 0xFFFFE4E6, 0xFFCCFBF1, 0xFFE0E7FF, 0xFFFCE7F3};
+            return c[i];
+        }
+        int[] c = {GREEN_SOFT, PURPLE_SOFT, 0xFF142938, 0xFF2E2414, 0xFF311B24, 0xFF142D2B, 0xFF1E223A, 0xFF311B2C};
+        return c[i];
+    }
+
+    /** Each restaurant has its own configurable colour, used everywhere it appears. */
     static int shopColor(int shop) {
-        return shop == Db.SHOP_Z ? PURPLE : GREEN;
+        return shopPaletteColor(Db.colorIdx(shop));
     }
 
     static int shopSoft(int shop) {
-        return shop == Db.SHOP_Z ? PURPLE_SOFT : GREEN_SOFT;
+        return shopPaletteSoft(Db.colorIdx(shop));
     }
 
     static GradientDrawable box(int fill, float radius, int stroke, float w) {
@@ -356,10 +384,26 @@ final class Ui {
         void bind(LinearLayout card, Db.Order order);
     }
 
-    /** All of one restaurant together, then the other, time order kept inside each group. */
+    /** Groups orders by restaurant in configured display order, keeping time order inside each group. */
     static void groupedOrders(Context c, LinearLayout parent, List<Db.Order> orders,
                               boolean withDate, OrderRow row) {
-        for (int shop = Db.SHOP_B; shop <= Db.SHOP_Z; shop++) {
+        Set<Integer> seen = new LinkedHashSet<>();
+        for (Db.Order o : orders) {
+            seen.add(o.shop);
+        }
+        List<Integer> shopIds = new ArrayList<>(seen);
+        Collections.sort(shopIds, new Comparator<Integer>() {
+            @Override
+            public int compare(Integer a, Integer b) {
+                int oa = Db.shopOrder(a);
+                int ob = Db.shopOrder(b);
+                if (oa != ob) {
+                    return oa < ob ? -1 : 1;
+                }
+                return a < b ? -1 : (a > b ? 1 : 0);
+            }
+        });
+        for (int shop : shopIds) {
             int count = 0;
             for (Db.Order o : orders) {
                 if (o.shop == shop) {
@@ -629,6 +673,30 @@ final class Ui {
                     canvas.drawCircle(4.5f * s, 6f * s, 0.8f * s, paint);
                     canvas.drawCircle(4.5f * s, 12f * s, 0.8f * s, paint);
                     canvas.drawCircle(4.5f * s, 18f * s, 0.8f * s, paint);
+                } else if ("edit".equals(kind)) {
+                    p.moveTo(4f * s, 20f * s);
+                    p.lineTo(8f * s, 19f * s);
+                    p.lineTo(19f * s, 8f * s);
+                    p.lineTo(16f * s, 5f * s);
+                    p.lineTo(5f * s, 16f * s);
+                    p.close();
+                    canvas.drawPath(p, paint);
+                } else if ("store".equals(kind)) {
+                    p.moveTo(4f * s, 9f * s);
+                    p.lineTo(5.5f * s, 4f * s);
+                    p.lineTo(18.5f * s, 4f * s);
+                    p.lineTo(20f * s, 9f * s);
+                    p.moveTo(5f * s, 9f * s);
+                    p.lineTo(5f * s, 20f * s);
+                    p.lineTo(19f * s, 20f * s);
+                    p.lineTo(19f * s, 9f * s);
+                    p.moveTo(3.5f * s, 9f * s);
+                    p.lineTo(20.5f * s, 9f * s);
+                    p.moveTo(9.5f * s, 20f * s);
+                    p.lineTo(9.5f * s, 14f * s);
+                    p.lineTo(14.5f * s, 14f * s);
+                    p.lineTo(14.5f * s, 20f * s);
+                    canvas.drawPath(p, paint);
                 }
             }
 
@@ -743,5 +811,84 @@ final class Ui {
 
     static void toast(Context c, String s) {
         android.widget.Toast.makeText(c, s, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    static final int TAB_HOME = 0;
+    static final int TAB_DAYS = 1;
+    static final int TAB_STATS = 2;
+    static final int TAB_SEARCH = 3;
+    static final int TAB_SETTINGS = 4;
+
+    /** Shared modern bottom navigation bar used across all 5 main screens. */
+    static LinearLayout bottomNav(final Activity a, final int activeTab) {
+        LinearLayout bar = column(a);
+        bar.setBackgroundColor(CARD);
+        bar.addView(divider(a));
+
+        LinearLayout nav = row(a);
+        nav.setPadding(dp(6), dp(6), dp(6), dp(7));
+        nav.setGravity(Gravity.CENTER_VERTICAL);
+
+        String[] icons = {"home", "calendar", "stats", "search", "settings"};
+        String[] labels = {"الشفت", "الأيام", "الإحصائيات", "البحث", "الإعدادات"};
+        final Class<?>[] targets = {
+                MainActivity.class,
+                CalendarActivity.class,
+                StatsActivity.class,
+                SearchActivity.class,
+                SettingsActivity.class
+        };
+
+        for (int i = 0; i < targets.length; i++) {
+            final int idx = i;
+            boolean active = i == activeTab;
+
+            LinearLayout item = column(a);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(2), dp(2), dp(2), dp(2));
+            item.setBackground(ripple(0x00000000, 14, 0, 0));
+
+            FrameLayout pill = new FrameLayout(a);
+            if (active) {
+                pill.setBackground(box(GREEN_SOFT, 99, 0, 0));
+            }
+            View ic = icon(a, icons[i], active ? GREEN : MUTED, 19);
+            FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(dp(19), dp(19));
+            ip.gravity = Gravity.CENTER;
+            pill.addView(ic, ip);
+            item.addView(pill, new LinearLayout.LayoutParams(dp(48), dp(28)));
+
+            item.addView(gap(a, 3));
+            TextView tv = tv(a, labels[i], 11f, active ? GREEN : MUTED, active);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            item.addView(tv);
+
+            if (!active) {
+                item.setClickable(true);
+                item.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    @SuppressWarnings("deprecation")
+                    public void onClick(View v) {
+                        Intent intent = new Intent(a, targets[idx]);
+                        if (idx == TAB_HOME) {
+                            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        } else {
+                            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                        }
+                        a.startActivity(intent);
+                        a.overridePendingTransition(0, 0);
+                        if (activeTab != TAB_HOME && idx != activeTab) {
+                            a.finish();
+                            a.overridePendingTransition(0, 0);
+                        }
+                    }
+                });
+            }
+            nav.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+
+        bar.addView(nav);
+        return bar;
     }
 }

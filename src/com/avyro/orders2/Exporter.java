@@ -47,7 +47,7 @@ final class Exporter {
             sb.append(q(Shift.weekday(o.day))).append(',');
             sb.append(q(Shift.time(o.shiftStart))).append(',');
             sb.append(q(Shift.time(o.ts))).append(',');
-            sb.append(Db.name(o.shop)).append(',');
+            sb.append(q(Db.name(o.shop))).append(',');
             sb.append(q(o.invoice)).append(',');
             sb.append(n(o.total)).append(',');
             sb.append(n(o.discount)).append(',');

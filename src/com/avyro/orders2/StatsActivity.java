@@ -11,23 +11,36 @@ public class StatsActivity extends Activity {
 
     private Db db;
     private LinearLayout root;
+    private boolean lastLight;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Ui.styleActivity(this);
+        lastLight = Ui.isLight();
         db = Db.get(this);
+        LinearLayout shell = Ui.column(this);
+        shell.setBackgroundColor(Ui.BG);
         ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.setBackgroundColor(Ui.BG);
         root = Ui.column(this);
-        root.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(26));
+        root.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(20));
         scroll.addView(root);
-        setContentView(scroll);
+        shell.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        shell.addView(Ui.bottomNav(this, Ui.TAB_STATS));
+        setContentView(shell);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.styleActivity(this);
+        if (lastLight != Ui.isLight()) {
+            recreate();
+            return;
+        }
         draw();
     }
 

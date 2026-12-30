@@ -30,14 +30,14 @@ public class FormActivity extends Activity {
     private TextView payableHint;
     private EditText fee;
     private EditText note;
-    private TextView shopB;
-    private TextView shopZ;
+    private LinearLayout shopTabsWrap;
     private TextView payVisa;
     private TextView payCash;
     private LinearLayout zoneRow;
     private TextView title;
     private TextView saveButton;
     private long editing;
+    private final java.util.List<Db.Shop> formShops = new java.util.ArrayList<>();
 
     @Override
     protected void onCreate(Bundle b) {
@@ -45,6 +45,9 @@ public class FormActivity extends Activity {
         Ui.styleActivity(this);
         db = Db.get(this);
         shop = Prefs.shop(this);
+        if (!db.isShopActive(shop)) {
+            shop = db.firstActiveShopId();
+        }
         zone = -1;
         visa = false;
         editing = getIntent().getLongExtra("orderId", 0);
@@ -79,14 +82,9 @@ public class FormActivity extends Activity {
 
         LinearLayout card = Ui.card(this);
         card.addView(Ui.tv(this, "المطعم", 12f, Ui.MUTED, true));
-        LinearLayout tabs = Ui.row(this);
-        tabs.setPadding(0, Ui.dp(6), 0, 0);
-        shopB = tab(Db.name(Db.SHOP_B));
-        shopZ = tab(Db.name(Db.SHOP_Z));
-        tabs.addView(shopB, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        tabs.addView(Ui.hgap(this, 8));
-        tabs.addView(shopZ, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        card.addView(tabs);
+        shopTabsWrap = Ui.column(this);
+        shopTabsWrap.setPadding(0, Ui.dp(6), 0, 0);
+        card.addView(shopTabsWrap);
 
         card.addView(Ui.gap(this, 14));
         card.addView(Ui.tv(this, "رقم الأوردر", 12f, Ui.MUTED, true));
@@ -252,22 +250,56 @@ public class FormActivity extends Activity {
     }
 
     private void drawShop() {
-        paintShop(shopB, shop == Db.SHOP_B, Db.SHOP_B);
-        paintShop(shopZ, shop == Db.SHOP_Z, Db.SHOP_Z);
-        shopB.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                shop = Db.SHOP_B;
-                drawShop();
+        formShops.clear();
+        boolean hasSelected = false;
+        for (Db.Shop s : db.activeShops()) {
+            formShops.add(s);
+            if (s.id == shop) {
+                hasSelected = true;
             }
-        });
-        shopZ.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                shop = Db.SHOP_Z;
-                drawShop();
+        }
+        if (!hasSelected) {
+            for (Db.Shop s : db.allShops()) {
+                if (s.id == shop) {
+                    formShops.add(s);
+                    hasSelected = true;
+                    break;
+                }
             }
-        });
+        }
+        shopTabsWrap.removeAllViews();
+        LinearLayout tabs = Ui.row(this);
+        boolean scroll = formShops.size() > 2;
+        for (int i = 0; i < formShops.size(); i++) {
+            final Db.Shop s = formShops.get(i);
+            TextView t = tab(s.name);
+            if (scroll) {
+                t.setPadding(Ui.dp(16), Ui.dp(11), Ui.dp(16), Ui.dp(11));
+            }
+            paintShop(t, shop == s.id, s.id);
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    shop = s.id;
+                    drawShop();
+                }
+            });
+            LinearLayout.LayoutParams lp = scroll
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) {
+                tabs.addView(Ui.hgap(this, 8));
+            }
+            tabs.addView(t, lp);
+        }
+        if (scroll) {
+            HorizontalScrollView hsv = new HorizontalScrollView(this);
+            hsv.setHorizontalScrollBarEnabled(false);
+            hsv.addView(tabs);
+            shopTabsWrap.addView(hsv);
+        } else {
+            shopTabsWrap.addView(tabs);
+        }
     }
 
     private void drawPay() {

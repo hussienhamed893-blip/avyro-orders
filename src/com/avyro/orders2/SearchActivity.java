@@ -19,18 +19,26 @@ public class SearchActivity extends Activity {
     private Db db;
     private LinearLayout results;
     private EditText box;
+    private boolean lastLight;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Ui.styleActivity(this);
+        lastLight = Ui.isLight();
         db = Db.get(this);
+        LinearLayout shell = Ui.column(this);
+        shell.setBackgroundColor(Ui.BG);
         ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.setBackgroundColor(Ui.BG);
         LinearLayout root = Ui.column(this);
-        root.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(26));
+        root.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(20));
         scroll.addView(root);
-        setContentView(scroll);
+        shell.addView(scroll, new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        shell.addView(Ui.bottomNav(this, Ui.TAB_SEARCH));
+        setContentView(shell);
 
         root.addView(Ui.tv(this, "بحث برقم الأوردر", 22f, Ui.INK, true));
         root.addView(Ui.gap(this, 12));
@@ -71,6 +79,11 @@ public class SearchActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.styleActivity(this);
+        if (lastLight != Ui.isLight()) {
+            recreate();
+            return;
+        }
         draw(box.getText().toString());
     }
 

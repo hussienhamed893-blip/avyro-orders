@@ -19,26 +19,39 @@ public class CalendarActivity extends Activity {
     private LinearLayout root;
     private int year;
     private int month;
+    private boolean lastLight;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Ui.styleActivity(this);
+        lastLight = Ui.isLight();
         db = Db.get(this);
         int[] ym = Shift.now();
         year = ym[0];
         month = ym[1];
+        LinearLayout shell = Ui.column(this);
+        shell.setBackgroundColor(Ui.BG);
         ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.setBackgroundColor(Ui.BG);
         root = Ui.column(this);
-        root.setPadding(Ui.dp(12), Ui.dp(14), Ui.dp(12), Ui.dp(26));
+        root.setPadding(Ui.dp(12), Ui.dp(14), Ui.dp(12), Ui.dp(20));
         scroll.addView(root);
-        setContentView(scroll);
+        shell.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        shell.addView(Ui.bottomNav(this, Ui.TAB_DAYS));
+        setContentView(shell);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.styleActivity(this);
+        if (lastLight != Ui.isLight()) {
+            recreate();
+            return;
+        }
         draw();
     }
 

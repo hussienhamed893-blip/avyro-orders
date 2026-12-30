@@ -18,11 +18,10 @@ import java.util.List;
 public class DayActivity extends Activity {
 
     private static final int F_ALL = 0;
-    private static final int F_BENINO = 1;
-    private static final int F_BUN = 2;
-    private static final int F_CASH = 3;
-    private static final int F_VISA = 4;
-    private static final int F_DISC = 5;
+    private static final int F_CASH = 1;
+    private static final int F_VISA = 2;
+    private static final int F_DISC = 3;
+    private static final int F_SHOP_BASE = 100;
 
     private Db db;
     private LinearLayout root;
@@ -123,7 +122,7 @@ public class DayActivity extends Activity {
 
         if (!allOrders.isEmpty()) {
             root.addView(Ui.gap(this, 12));
-            root.addView(filterBar());
+            root.addView(filterBar(allOrders));
         }
 
         root.addView(Ui.gap(this, 12));
@@ -161,13 +160,28 @@ public class DayActivity extends Activity {
         });
     }
 
-    private View filterBar() {
+    private View filterBar(List<Db.Order> allOrders) {
         HorizontalScrollView hsv = new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout row = Ui.row(this);
-        int[] ids = {F_ALL, F_BENINO, F_BUN, F_CASH, F_VISA, F_DISC};
-        for (int i = 0; i < ids.length; i++) {
-            final int id = ids[i];
+        List<Integer> ids = new ArrayList<>();
+        ids.add(F_ALL);
+        java.util.LinkedHashSet<Integer> shopIds = new java.util.LinkedHashSet<>();
+        for (Db.Shop s : db.activeShops()) {
+            shopIds.add(s.id);
+        }
+        for (Db.Order o : allOrders) {
+            shopIds.add(o.shop);
+        }
+        for (int sid : shopIds) {
+            ids.add(F_SHOP_BASE + sid);
+        }
+        ids.add(F_CASH);
+        ids.add(F_VISA);
+        ids.add(F_DISC);
+
+        for (int i = 0; i < ids.size(); i++) {
+            final int id = ids.get(i);
             boolean on = filter == id;
             int bg = on ? filterColor(id) : Ui.CARD;
             int fg = on ? Ui.ON_ACCENT : Ui.INK;
@@ -196,8 +210,7 @@ public class DayActivity extends Activity {
     }
 
     private String filterLabel(int f) {
-        if (f == F_BENINO) return Db.name(Db.SHOP_B);
-        if (f == F_BUN) return Db.name(Db.SHOP_Z);
+        if (f >= F_SHOP_BASE) return Db.name(f - F_SHOP_BASE);
         if (f == F_CASH) return "كاش";
         if (f == F_VISA) return "فيزا";
         if (f == F_DISC) return "بخصم";
@@ -205,7 +218,7 @@ public class DayActivity extends Activity {
     }
 
     private int filterColor(int f) {
-        if (f == F_BUN) return Ui.PURPLE;
+        if (f >= F_SHOP_BASE) return Ui.shopColor(f - F_SHOP_BASE);
         if (f == F_CASH || f == F_DISC) return Ui.CASH;
         if (f == F_VISA) return Ui.VISA;
         return Ui.GREEN;
@@ -217,8 +230,7 @@ public class DayActivity extends Activity {
         }
         List<Db.Order> out = new ArrayList<>();
         for (Db.Order o : src) {
-            if (filter == F_BENINO && o.shop == Db.SHOP_B) out.add(o);
-            else if (filter == F_BUN && o.shop == Db.SHOP_Z) out.add(o);
+            if (filter >= F_SHOP_BASE && o.shop == (filter - F_SHOP_BASE)) out.add(o);
             else if (filter == F_CASH && !o.visa) out.add(o);
             else if (filter == F_VISA && o.visa) out.add(o);
             else if (filter == F_DISC && o.discount > 0) out.add(o);
