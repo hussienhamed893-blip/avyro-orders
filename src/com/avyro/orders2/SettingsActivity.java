@@ -222,10 +222,19 @@ public class SettingsActivity extends Activity {
         if (targetShop == selectedZoneShop) {
             return;
         }
+        guardUnsaved(new Runnable() {
+            @Override
+            public void run() {
+                selectedZoneShop = targetShop;
+                loadZoneDrafts(targetShop);
+                drawZonesCard();
+            }
+        });
+    }
+
+    private void guardUnsaved(final Runnable next) {
         if (!zonesDirty) {
-            selectedZoneShop = targetShop;
-            loadZoneDrafts(targetShop);
-            drawZonesCard();
+            if (next != null) next.run();
             return;
         }
         AlertDialog.Builder b = Ui.dialog(this, "حفظ تعديلات «" + Db.name(selectedZoneShop) + "»؟");
@@ -233,22 +242,34 @@ public class SettingsActivity extends Activity {
         b.setPositiveButton("حفظ", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int w) {
-                if (saveCurrentZones()) {
-                    selectedZoneShop = targetShop;
-                    loadZoneDrafts(targetShop);
-                    drawZonesCard();
+                if (saveCurrentZones() && next != null) {
+                    next.run();
                 }
             }
         });
         b.setNegativeButton("تجاهل", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int w) {
-                selectedZoneShop = targetShop;
-                loadZoneDrafts(targetShop);
-                drawZonesCard();
+                zonesDirty = false;
+                if (next != null) next.run();
             }
         });
         b.show();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (zonesDirty) {
+            guardUnsaved(new Runnable() {
+                @Override
+                public void run() {
+                    SettingsActivity.super.onBackPressed();
+                }
+            });
+            return;
+        }
+        super.onBackPressed();
     }
 
     private void drawZonesCard() {
@@ -392,6 +413,9 @@ public class SettingsActivity extends Activity {
                         drafts.remove(pos);
                         zonesDirty = true;
                         drawZonesCard();
+                        if (db.countOrdersOfShop(selectedZoneShop) > 0) {
+                            Ui.toast(SettingsActivity.this, "تم حذف المنطقة — سعر توصيل الأوردرات القديمة محفوظ.");
+                        }
                     }
                 });
                 row.addView(del, new LinearLayout.LayoutParams(Ui.dp(30), Ui.dp(34)));
@@ -489,7 +513,12 @@ public class SettingsActivity extends Activity {
         addBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showShopDialog(null, active.size() % Ui.SHOP_COLOR_COUNT);
+                guardUnsaved(new Runnable() {
+                    @Override
+                    public void run() {
+                        showShopDialog(null, active.size() % Ui.SHOP_COLOR_COUNT);
+                    }
+                });
             }
         });
         head.addView(addBtn);
@@ -747,6 +776,15 @@ public class SettingsActivity extends Activity {
                 if (n.length() == 0) {
                     Ui.toast(SettingsActivity.this, "اكتب اسم المطعم");
                     return;
+                }
+                for (Db.Shop other : db.allShops()) {
+                    if ((editing == null || other.id != editing.id)
+                            && other.name.trim().equalsIgnoreCase(n)) {
+                        Ui.toast(SettingsActivity.this,
+                                other.active ? "فيه مطعم بنفس الاسم ده موجود بالفعل"
+                                        : "الاسم ده لمطعم مؤرشف — تقدر تعمله استرجاع من القائمة");
+                        return;
+                    }
                 }
                 if (editing == null) {
                     int id = db.addShop(n, chosenColor[0]);

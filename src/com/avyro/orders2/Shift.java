@@ -67,16 +67,6 @@ final class Shift {
         return f("h:mm", Locale.US).format(new Date(ms)) + (h < 12 ? " ص" : " م");
     }
 
-    static String clock(long ms) {
-        int h;
-        try {
-            h = Integer.parseInt(f("H", Locale.US).format(new Date(ms)));
-        } catch (Exception e) {
-            h = 0;
-        }
-        return f("h:mm:ss", Locale.US).format(new Date(ms)) + (h < 12 ? " ص" : " م");
-    }
-
     static String dayKey(int year, int month, int day) {
         return String.format(Locale.US, "%04d-%02d-%02d", year, month, day);
     }

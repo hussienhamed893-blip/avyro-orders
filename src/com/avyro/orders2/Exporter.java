@@ -54,7 +54,10 @@ final class Exporter {
             sb.append(n(o.payable())).append(',');
             sb.append(n(o.fee)).append(',');
             sb.append(o.zone > 0 ? q(Db.zoneDisplay(o.shop, o.zone)) : "").append(',');
-            sb.append(o.visa ? "فيزا" : "كاش").append(',');
+            String payText = o.isSplit()
+                    ? ("مقسّم (فيزا " + n(o.visaPart()) + " / كاش " + n(o.cashPart()) + ")")
+                    : (o.payMode == Db.PAY_VISA || o.visa ? "فيزا" : "كاش");
+            sb.append(q(payText)).append(',');
             sb.append(n(o.total - o.fee)).append(',');
             sb.append(q(o.note)).append('\n');
         }
@@ -105,10 +108,10 @@ final class Exporter {
             File file = new File(dir, "backup-" + Shift.today() + "-"
                     + stamp.format(new java.util.Date())
                     + ".csv");
-            FileOutputStream out = new FileOutputStream(file);
-            out.write(BOM);
-            out.write(csv(c).getBytes("UTF-8"));
-            out.close();
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write(BOM);
+                out.write(csv(c).getBytes("UTF-8"));
+            }
             File[] all = dir.listFiles();
             if (all != null && all.length > KEEP) {
                 Arrays.sort(all, new Comparator<File>() {

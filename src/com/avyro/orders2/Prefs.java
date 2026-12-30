@@ -31,17 +31,6 @@ final class Prefs {
         return out;
     }
 
-    static void setZones(Context c, double[] z) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < z.length; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            sb.append(Db.num(Math.max(0, z[i])));
-        }
-        p(c).edit().putString("zones", sb.toString()).apply();
-    }
-
     static int target(Context c) {
         return p(c).getInt("target", 30);
     }

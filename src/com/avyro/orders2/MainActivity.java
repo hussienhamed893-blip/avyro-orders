@@ -9,7 +9,9 @@ import android.graphics.Paint;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,11 +23,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * The home screen: calm summary with cash/visa split bar, animated totals, rich empty state,
- * quick-add modal bottom sheet, and open-shift orders sheet with instant filters.
+ * The home screen: calm summary, cash counter, WhatsApp settlement share, manual adjustments,
+ * pending promo reminder, quick-add sheet with split payment & change calculator, and bottom nav.
  */
 public class MainActivity extends Activity {
 
@@ -44,15 +48,30 @@ public class MainActivity extends Activity {
     private float lastGoalProgress = -1f;
     private boolean pulseNextShop;
     private int lastToggledShop = -1;
+    private String lastBannerKey = "";
 
     private final Handler tick = new Handler(Looper.getMainLooper());
     private final Runnable clock = new Runnable() {
         @Override
         public void run() {
-            render(false);
+            String key = currentBannerKey();
+            if (!key.equals(lastBannerKey)) {
+                render(false);
+            }
             tick.postDelayed(this, 30000L);
         }
     };
+
+    private String currentBannerKey() {
+        Db.ShiftRow s = db.openShift();
+        if (s == null) {
+            return "none|" + db.pendingCount();
+        }
+        long base = Math.max(Math.max(db.lastOrderTs(s.id), s.started), s.keep);
+        long idleH = (System.currentTimeMillis() - base) / HOUR;
+        boolean prevDay = !s.day.equals(Shift.today());
+        return s.id + "|" + prevDay + "|" + idleH + "|" + db.pendingCount();
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -67,6 +86,7 @@ public class MainActivity extends Activity {
         try {
             Ui.styleActivity(this);
             db = Db.get(this);
+            db.pruneOrphanEdits();
             int released = db.releaseFalseDuplicates();
             if (released > 0) {
                 notice = "رجّعت " + released + " أوردر من «المراجعة» — كانوا نفس الرقم بس في يوم تاني.";
@@ -127,11 +147,14 @@ public class MainActivity extends Activity {
     private void render(boolean animate) {
         Db.ShiftRow shift = db.openShift();
         int pending = db.pendingCount();
-        java.util.Map<Integer, Db.Totals> byShop = new java.util.LinkedHashMap<>();
+        Map<Integer, Db.Totals> byShop = new LinkedHashMap<>();
         for (Db.Shop s : db.activeShops()) {
             byShop.put(s.id, new Db.Totals());
         }
         Db.Totals all = new Db.Totals();
+        Map<Integer, List<Db.Adjustment>> adjsByShop = new LinkedHashMap<>();
+        double totalAdj = 0;
+
         if (shift != null) {
             for (Db.Order o : db.ordersOfShift(shift.id, Db.NEW)) {
                 Db.Totals t = byShop.get(o.shop);
@@ -141,6 +164,18 @@ public class MainActivity extends Activity {
                 }
                 t.add(o);
                 all.add(o);
+            }
+            for (Db.Adjustment a : db.adjustmentsOfShift(shift.id)) {
+                List<Db.Adjustment> list = adjsByShop.get(a.shop);
+                if (list == null) {
+                    list = new ArrayList<>();
+                    adjsByShop.put(a.shop, list);
+                }
+                list.add(a);
+                totalAdj = Db.r2(totalAdj + a.amount);
+                if (!byShop.containsKey(a.shop)) {
+                    byShop.put(a.shop, new Db.Totals());
+                }
             }
         }
         for (Db.Totals t : byShop.values()) {
@@ -157,7 +192,7 @@ public class MainActivity extends Activity {
             pendingBanner(pending);
         }
         root.addView(Ui.gap(this, 12));
-        shiftBar(shift, all);
+        shiftBar(shift);
         shiftBanner(shift, all);
 
         if (shift == null) {
@@ -167,15 +202,19 @@ public class MainActivity extends Activity {
             lastGoalProgress = 0f;
         } else {
             root.addView(Ui.gap(this, 12));
-            heroCard(byShop, all, shift, animate);
+            heroCard(byShop, all, shift, adjsByShop, totalAdj, animate);
+            promoReminderCard(byShop, shift);
             root.addView(Ui.gap(this, 14));
-            shopsHeader(shift, all.n);
-            for (java.util.Map.Entry<Integer, Db.Totals> e : byShop.entrySet()) {
+            shopsHeader(shift, byShop, adjsByShop, all);
+            for (Map.Entry<Integer, Db.Totals> e : byShop.entrySet()) {
+                int sid = e.getKey();
+                List<Db.Adjustment> sadj = adjsByShop.get(sid);
                 root.addView(Ui.gap(this, 10));
-                shopCard(Db.name(e.getKey()), e.getValue(), shift, e.getKey());
+                shopCard(Db.name(sid), e.getValue(), shift, sid, sadj);
             }
         }
 
+        lastBannerKey = currentBannerKey();
         pulseNextShop = false;
         lastToggledShop = -1;
         renderBottomDock();
@@ -191,15 +230,11 @@ public class MainActivity extends Activity {
         col.addView(Ui.tv(this, Shift.label(day) + " • محفوظ محلياً", 12f, Ui.MUTED, false));
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        FrameLayout reviewBtn = new FrameLayout(this);
-        reviewBtn.setBackground(Ui.ripple(pending > 0 ? Ui.DANGER_SOFT : Ui.CARD, 13,
-                pending > 0 ? Ui.DANGER : Ui.LINE, 1));
-        reviewBtn.setClickable(true);
-        reviewBtn.setContentDescription("المراجعة");
-        View ic = Ui.icon(this, "review", pending > 0 ? Ui.DANGER : Ui.MUTED, 19);
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(19), Ui.dp(19));
-        ip.gravity = Gravity.CENTER;
-        reviewBtn.addView(ic, ip);
+        FrameLayout reviewBtn = Ui.iconBtn(this, "review",
+                pending > 0 ? Ui.DANGER_SOFT : Ui.CARD,
+                pending > 0 ? Ui.DANGER : Ui.MUTED,
+                pending > 0 ? Ui.DANGER : Ui.LINE,
+                42, 19, "المراجعة");
         if (pending > 0) {
             TextView b = Ui.tv(this, pending > 9 ? "9+" : String.valueOf(pending), 9.5f, 0xFFFFFFFF, true);
             b.setGravity(Gravity.CENTER);
@@ -216,7 +251,7 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(MainActivity.this, ReviewActivity.class));
             }
         });
-        row.addView(reviewBtn, new LinearLayout.LayoutParams(Ui.dp(42), Ui.dp(42)));
+        row.addView(reviewBtn);
         root.addView(row);
     }
 
@@ -257,7 +292,7 @@ public class MainActivity extends Activity {
         Ui.slideIn(card, 0);
     }
 
-    private void shiftBar(final Db.ShiftRow shift, Db.Totals all) {
+    private void shiftBar(final Db.ShiftRow shift) {
         LinearLayout bar = Ui.row(this);
         bar.setBackground(Ui.box(Ui.CARD, 16, Ui.LINE, 1));
         bar.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
@@ -274,16 +309,7 @@ public class MainActivity extends Activity {
         bar.addView(Ui.tv(this, label, 12.5f, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        if (shift == null) {
-            TextView open = Ui.pill(this, "ابدأ شفت", Ui.GREEN_SOFT, Ui.GREEN, 12f);
-            open.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    askOpen();
-                }
-            });
-            bar.addView(open);
-        } else {
+        if (shift != null) {
             TextView close = Ui.pill(this, "تقفيل الشفت", Ui.DANGER_SOFT, Ui.DANGER, 12f);
             close.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -296,7 +322,6 @@ public class MainActivity extends Activity {
         root.addView(bar);
     }
 
-    /** Welcoming empty state when no shift is open, showing the last saved closing summary. */
     private void emptyShiftState() {
         LinearLayout card = Ui.card(this);
         card.setBackground(Ui.box(Ui.CARD, 24, Ui.LINE, 1));
@@ -316,7 +341,7 @@ public class MainActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         card.addView(title);
         card.addView(Ui.gap(this, 6));
-        TextView sub = Ui.tv(this, "ابدأ شفت من الزرار اللي تحت — أو اضغط «أوردر جديد» وهيفتح شفت لوحده تلقائي.",
+        TextView sub = Ui.tv(this, "ابدأ شفت من الزرار ده — أو اضغط «أوردر جديد» وهيفتح شفت لوحده تلقائي.",
                 12.5f, Ui.MUTED, false);
         sub.setGravity(Gravity.CENTER);
         card.addView(sub);
@@ -346,21 +371,11 @@ public class MainActivity extends Activity {
             head.addView(Ui.tv(this, Shift.label(last.day), 12f, Ui.GREEN, true));
             prev.addView(head);
             prev.addView(Ui.gap(this, 8));
-            LinearLayout pair = Ui.row(this);
-            pair.addView(Ui.tile(this, "الأوردرات", last.n + " أوردر", Ui.INK),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            pair.addView(Ui.hgap(this, 6));
-            pair.addView(Ui.tile(this, "التوصيل", Ui.eg(last.fee), Ui.GREEN),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            prev.addView(pair);
+            prev.addView(Ui.metricPair(this, "الأوردرات", last.n + " أوردر", Ui.INK,
+                    "التوصيل", Ui.eg(last.fee), Ui.GREEN));
             prev.addView(Ui.gap(this, 6));
-            LinearLayout pair2 = Ui.row(this);
-            pair2.addView(Ui.tile(this, "كاش", Ui.money(last.cash), Ui.CASH),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            pair2.addView(Ui.hgap(this, 6));
-            pair2.addView(Ui.tile(this, "فيزا", Ui.money(last.visa), Ui.VISA),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            prev.addView(pair2);
+            prev.addView(Ui.metricPair(this, "كاش", Ui.money(last.cash), Ui.CASH,
+                    "فيزا", Ui.money(last.visa), Ui.VISA));
             prev.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -386,7 +401,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Calm in-app reminder after an hour without orders, without requesting notification permission. */
     private void shiftBanner(final Db.ShiftRow shift, Db.Totals all) {
         if (shift == null || all.n == 0) {
             return;
@@ -409,25 +423,42 @@ public class MainActivity extends Activity {
                 : (hCount == 2 ? "ساعتين"
                 : (hCount <= 10 ? hCount + " ساعات" : hCount + " ساعة"));
         card.addView(Ui.tv(this,
-                prevDay ? "لو هتبدأ شغل يوم جديد، قفّل الشفت القديم الأول عشان أوردرات النهاردة ماتتحسبش على امبارح."
+                prevDay ? "لو هتبدأ شغل يوم جديد، قفّل الشفت القديم وافتح شفت النهاردة بضغطة واحدة."
                         : "آخر أوردر كان من " + hours + " — الشفت مش هيقفل لوحده غير لما تقفله إنت.",
                 12f, Ui.WARN, false));
         card.addView(Ui.gap(this, 10));
         LinearLayout actions = Ui.row(this);
-        if (late) {
-            TextView close = Ui.button(this, "تقفيل الشفت", Ui.DANGER, Ui.ON_ACCENT, 13f);
+        if (prevDay) {
+            // #6 One-tap close old shift & open today's shift
+            TextView rotate = Ui.button(this, "تقفيل وفتح شفت جديد", Ui.GREEN, Ui.ON_ACCENT, 12.5f);
+            rotate.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    askCloseAndOpen(shift);
+                }
+            });
+            actions.addView(rotate, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
+            actions.addView(Ui.hgap(this, 8));
+            TextView close = Ui.button(this, "تقفيل فقط", Ui.DANGER, Ui.ON_ACCENT, 12.5f);
             close.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     askClose(shift);
                 }
             });
-            actions.addView(close, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (!prevDay) {
+            actions.addView(close, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+        } else {
+            if (late) {
+                TextView close = Ui.button(this, "تقفيل الشفت", Ui.DANGER, Ui.ON_ACCENT, 13f);
+                close.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        askClose(shift);
+                    }
+                });
+                actions.addView(close, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 actions.addView(Ui.hgap(this, 8));
             }
-        }
-        if (!prevDay) {
             TextView keep = Ui.button(this, "لسه في الشفت", Ui.CARD, Ui.INK, 13f);
             keep.setBackground(Ui.ripple(Ui.CARD, 14, Ui.LINE, 1));
             keep.setOnClickListener(new View.OnClickListener() {
@@ -444,11 +475,14 @@ public class MainActivity extends Activity {
         root.addView(card);
     }
 
-    private void heroCard(java.util.Map<Integer, Db.Totals> byShop, Db.Totals all, final Db.ShiftRow shift, boolean animate) {
+    private void heroCard(Map<Integer, Db.Totals> byShop, final Db.Totals all,
+                          final Db.ShiftRow shift, Map<Integer, List<Db.Adjustment>> adjsByShop,
+                          final double totalAdj, boolean animate) {
         double owed = 0;
-        for (java.util.Map.Entry<Integer, Db.Totals> e : byShop.entrySet()) {
-            if (!shift.paid(e.getKey())) {
-                owed += e.getValue().net;
+        for (Map.Entry<Integer, Db.Totals> e : byShop.entrySet()) {
+            int sid = e.getKey();
+            if (!shift.paid(sid)) {
+                owed += e.getValue().net + sumAdj(adjsByShop.get(sid));
             }
         }
         double mainValue = Db.r2(owed);
@@ -477,8 +511,9 @@ public class MainActivity extends Activity {
 
         card.addView(Ui.gap(this, 12));
 
+        final double expectedCash = Db.r2(all.cash + totalAdj);
         LinearLayout pair = Ui.row(this);
-        pair.addView(summaryTile("الكاش", Ui.eg(all.cash), Ui.CASH),
+        pair.addView(summaryTile("الكاش", Ui.eg(expectedCash), Ui.CASH),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         pair.addView(Ui.hgap(this, 8));
         pair.addView(summaryTile("الفيزا", Ui.eg(all.visa), Ui.VISA),
@@ -486,7 +521,7 @@ public class MainActivity extends Activity {
         card.addView(pair);
 
         // Cash vs Visa visual split bar
-        double cashPos = Math.max(0, all.cash);
+        double cashPos = Math.max(0, expectedCash);
         double visaPos = Math.max(0, all.visa);
         double mixTotal = cashPos + visaPos;
         if (mixTotal > 0) {
@@ -518,7 +553,7 @@ public class MainActivity extends Activity {
             card.addView(mixBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(6)));
         }
 
-        if (all.discount > 0 || Prefs.counts(this)) {
+        if (all.discount > 0 || totalAdj != 0 || Prefs.counts(this)) {
             card.addView(Ui.gap(this, 10));
             card.addView(Ui.divider(this));
             card.addView(Ui.gap(this, 4));
@@ -528,13 +563,35 @@ public class MainActivity extends Activity {
             if (all.discount > 0) {
                 card.addView(Ui.line(this, "بروموكود (يتسوّى مع المطعم)", Ui.eg(all.discount), Ui.CASH, Ui.CASH, true));
             }
+            if (totalAdj != 0) {
+                card.addView(Ui.line(this, "تعديلات / مصاريف الشفت", signedEg(totalAdj),
+                        totalAdj > 0 ? Ui.DANGER : Ui.GREEN, totalAdj > 0 ? Ui.DANGER : Ui.GREEN, true));
+            }
             if (Prefs.counts(this)) {
-                card.addView(Ui.line(this, "صافي الشفت", Ui.eg(all.net), Ui.MUTED, Ui.INK, false));
+                card.addView(Ui.line(this, "صافي الشفت", Ui.eg(Db.r2(all.net + totalAdj)), Ui.MUTED, Ui.INK, false));
                 card.addView(Ui.line(this, "عدد الأوردرات", String.valueOf(all.n), Ui.MUTED, Ui.INK, true));
             }
         }
 
-        // Integrated shift challenge bar with smooth animation
+        // #2 Quick Cash Counter button inside hero card
+        card.addView(Ui.gap(this, 10));
+        LinearLayout cashCountBtn = Ui.row(this);
+        cashCountBtn.setBackground(Ui.ripple(Ui.PANEL, 12, Ui.LINE, 1));
+        cashCountBtn.setPadding(Ui.dp(12), Ui.dp(8), Ui.dp(12), Ui.dp(8));
+        cashCountBtn.setGravity(Gravity.CENTER);
+        cashCountBtn.setClickable(true);
+        cashCountBtn.addView(Ui.icon(this, "cash", Ui.CASH, 16));
+        cashCountBtn.addView(Ui.hgap(this, 6));
+        cashCountBtn.addView(Ui.tv(this, "عدّ الفلوس (مطابقة آخر الليل)", 12.5f, Ui.INK, true));
+        cashCountBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showCashCounterSheet(expectedCash);
+            }
+        });
+        card.addView(cashCountBtn);
+
+        // Integrated shift challenge bar
         int target = Prefs.target(this);
         int pct = Math.min(100, target <= 0 ? 0 : Math.round((all.n * 100f) / target));
         int rem = Math.max(0, target - all.n);
@@ -574,6 +631,71 @@ public class MainActivity extends Activity {
         root.addView(card);
     }
 
+    // #5 Pending promo code reminders card with 1-tap "تم استلامها ✓"
+    private void promoReminderCard(Map<Integer, Db.Totals> byShop, final Db.ShiftRow shift) {
+        List<Integer> shopsWithPromo = new ArrayList<>();
+        double pendingPromoTotal = 0;
+        for (Map.Entry<Integer, Db.Totals> e : byShop.entrySet()) {
+            if (e.getValue().discount > 0) {
+                shopsWithPromo.add(e.getKey());
+                if (!shift.promoDone(e.getKey())) {
+                    pendingPromoTotal = Db.r2(pendingPromoTotal + e.getValue().discount);
+                }
+            }
+        }
+        if (shopsWithPromo.isEmpty()) {
+            return;
+        }
+        root.addView(Ui.gap(this, 10));
+        LinearLayout card = Ui.card(this);
+        boolean allDone = pendingPromoTotal <= 0;
+        card.setBackground(Ui.box(allDone ? Ui.GREEN_SOFT : Ui.CASH_SOFT, 18,
+                allDone ? Ui.GREEN : Ui.CASH, 1));
+        card.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.tv(this,
+                allDone ? "البروموكودات مستلمة بالكامل ✓"
+                        : "بروموكودات لسه هتاخدها: " + Ui.eg(pendingPromoTotal),
+                13f, allDone ? Ui.GREEN : Ui.CASH, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(head);
+        card.addView(Ui.gap(this, 8));
+
+        for (int i = 0; i < shopsWithPromo.size(); i++) {
+            final int sid = shopsWithPromo.get(i);
+            final boolean done = shift.promoDone(sid);
+            double amt = byShop.get(sid).discount;
+            if (i > 0) {
+                card.addView(Ui.gap(this, 6));
+            }
+            LinearLayout row = Ui.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView lbl = Ui.tv(this, Db.name(sid) + " • " + Ui.eg(amt), 12.5f,
+                    done ? Ui.MUTED : Ui.INK, !done);
+            if (done) {
+                lbl.setPaintFlags(lbl.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            }
+            row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView toggle = Ui.pill(this,
+                    done ? "رجّعها معلّقة" : "تم استلامها ✓",
+                    done ? Ui.CARD : Ui.GREEN,
+                    done ? Ui.MUTED : Ui.ON_ACCENT,
+                    11.5f);
+            toggle.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    db.setPromoDone(shift.id, sid, !done);
+                    render(false);
+                }
+            });
+            row.addView(toggle);
+            card.addView(row);
+        }
+        root.addView(card);
+    }
+
     private LinearLayout summaryTile(String label, String value, int valueColor) {
         LinearLayout box = Ui.column(this);
         box.setBackground(Ui.box(Ui.PANEL, 14, 0, 0));
@@ -583,14 +705,26 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    private void shopsHeader(final Db.ShiftRow shift, int totalCount) {
+    private void shopsHeader(final Db.ShiftRow shift, final Map<Integer, Db.Totals> byShop,
+                             final Map<Integer, List<Db.Adjustment>> adjsByShop, final Db.Totals all) {
         LinearLayout head = Ui.row(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(Ui.dp(2), 0, Ui.dp(2), 0);
         head.addView(Ui.tv(this, "المطاعم", 13.5f, Ui.MUTED, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        if (totalCount > 0) {
+        if (all.n > 0) {
+            FrameLayout shareAll = Ui.iconBtn(this, "share", Ui.PANEL, Ui.GREEN, 0, 32, 15, "مشاركة تسوية الشفت");
+            shareAll.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Ui.shareText(MainActivity.this, "مشاركة تسوية الشفت",
+                            buildShiftMessage(shift, byShop, adjsByShop, all));
+                }
+            });
+            head.addView(shareAll);
+            head.addView(Ui.hgap(this, 6));
+
             LinearLayout allOrdersBtn = Ui.row(this);
             allOrdersBtn.setBackground(Ui.ripple(Ui.PANEL, 12, 0, 0));
             allOrdersBtn.setPadding(Ui.dp(10), Ui.dp(6), Ui.dp(10), Ui.dp(6));
@@ -598,7 +732,7 @@ public class MainActivity extends Activity {
             allOrdersBtn.setClickable(true);
             allOrdersBtn.addView(Ui.icon(this, "list", Ui.INK, 14));
             allOrdersBtn.addView(Ui.hgap(this, 5));
-            allOrdersBtn.addView(Ui.tv(this, "أوردرات الشفت (" + totalCount + ")", 11.5f, Ui.INK, true));
+            allOrdersBtn.addView(Ui.tv(this, "الأوردرات (" + all.n + ")", 11.5f, Ui.INK, true));
             allOrdersBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -622,10 +756,13 @@ public class MainActivity extends Activity {
         root.addView(head);
     }
 
-    private void shopCard(String name, Db.Totals t, final Db.ShiftRow shift, final int shop) {
+    private void shopCard(final String name, final Db.Totals t, final Db.ShiftRow shift,
+                          final int shop, final List<Db.Adjustment> adjs) {
         boolean paid = shift.paid(shop);
         int accent = Ui.shopColor(shop);
         int soft = Ui.shopSoft(shop);
+        final double adjSum = sumAdj(adjs);
+        final double finalNet = Db.r2(t.net + adjSum);
 
         LinearLayout wrap = Ui.row(this);
         wrap.setBackground(Ui.box(Ui.CARD, 20, Ui.LINE, 1));
@@ -638,7 +775,6 @@ public class MainActivity extends Activity {
         LinearLayout inner = Ui.column(this);
         inner.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
 
-        // Header (clickable to open this shop's orders bottom sheet)
         LinearLayout head = Ui.row(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setBackground(Ui.ripple(0x00000000, 12, 0, 0));
@@ -661,7 +797,7 @@ public class MainActivity extends Activity {
 
         LinearLayout moneyCol = Ui.column(this);
         moneyCol.setGravity(Gravity.LEFT);
-        TextView amt = Ui.tv(this, Ui.eg(t.net), 19f, paid ? Ui.MUTED : (t.net > 0 ? accent : Ui.MUTED), true);
+        TextView amt = Ui.tv(this, Ui.eg(finalNet), 19f, paid ? Ui.MUTED : (finalNet != 0 ? accent : Ui.MUTED), true);
         amt.setGravity(Gravity.LEFT);
         if (paid) {
             amt.setPaintFlags(amt.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
@@ -683,26 +819,10 @@ public class MainActivity extends Activity {
             });
         }
         inner.addView(head);
-
         inner.addView(Ui.gap(this, 10));
 
-        // 2x2 metric grid
-        LinearLayout r1 = Ui.row(this);
-        r1.addView(Ui.tile(this, "كاش", Ui.money(t.cash), Ui.CASH),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        r1.addView(Ui.hgap(this, 6));
-        r1.addView(Ui.tile(this, "فيزا", Ui.money(t.visa), Ui.VISA),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        inner.addView(r1);
-        inner.addView(Ui.gap(this, 6));
+        Ui.addMetricGrid(this, inner, t);
 
-        LinearLayout r2 = Ui.row(this);
-        r2.addView(Ui.tile(this, "المبيعات", Ui.money(t.sales), Ui.INK),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        r2.addView(Ui.hgap(this, 6));
-        r2.addView(Ui.tile(this, "التوصيل", Ui.money(t.fee), Ui.GREEN),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        inner.addView(r2);
         if (t.discount > 0) {
             inner.addView(Ui.gap(this, 6));
             inner.addView(Ui.tile(this, "بروموكود (تأخده من المطعم بليل)", Ui.eg(t.discount), Ui.CASH));
@@ -713,11 +833,64 @@ public class MainActivity extends Activity {
             inner.addView(Ui.tv(this, rec, 11f, Ui.MUTED, false));
         }
 
-        inner.addView(Ui.gap(this, 10));
+        // #4 Adjustments list inside shop card
+        if (adjs != null && !adjs.isEmpty()) {
+            inner.addView(Ui.gap(this, 6));
+            for (final Db.Adjustment a : adjs) {
+                LinearLayout aRow = Ui.row(this);
+                aRow.setBackground(Ui.box(Ui.PANEL, 10, 0, 0));
+                aRow.setPadding(Ui.dp(9), Ui.dp(6), Ui.dp(8), Ui.dp(6));
+                aRow.setGravity(Gravity.CENTER_VERTICAL);
+                String noteTxt = a.note.length() > 0 ? a.note : (a.amount < 0 ? "خصم / مصاريف" : "زيادة / فرق");
+                aRow.addView(Ui.tv(this, noteTxt, 11.5f, Ui.INK, false),
+                        new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                aRow.addView(Ui.tv(this, signedEg(a.amount), 11.5f,
+                        a.amount < 0 ? Ui.GREEN : Ui.DANGER, true));
+                aRow.addView(Ui.hgap(this, 6));
+                FrameLayout rm = Ui.iconBtn(this, "close", Ui.DANGER_SOFT, Ui.DANGER, 0, 24, 11, "حذف");
+                rm.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        db.deleteAdjustment(a.id);
+                        render(false);
+                    }
+                });
+                aRow.addView(rm);
+                inner.addView(aRow);
+                inner.addView(Ui.gap(this, 4));
+            }
+        }
+
+        inner.addView(Ui.gap(this, 8));
         LinearLayout foot = Ui.row(this);
         foot.setGravity(Gravity.CENTER_VERTICAL);
-        foot.addView(Ui.tv(this, paid ? "تمت التسوية بالكامل" : "جاهز للتسليم", 12f, Ui.MUTED, false),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // #4 Add adjustment button + #3 WhatsApp share button
+        TextView adjBtn = Ui.pill(this, "± تسوية", Ui.PANEL, Ui.INK, 11.5f);
+        adjBtn.setPadding(Ui.dp(10), Ui.dp(6), Ui.dp(10), Ui.dp(6));
+        adjBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showAdjustmentDialog(shift, shop);
+            }
+        });
+        foot.addView(adjBtn);
+
+        if (t.n > 0 || adjSum != 0) {
+            foot.addView(Ui.hgap(this, 6));
+            FrameLayout shareBtn = Ui.iconBtn(this, "share", Ui.PANEL, accent, 0, 32, 14, "مشاركة تسوية " + name);
+            shareBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Ui.shareText(MainActivity.this, "تسوية " + name,
+                            buildShopMessage(shift, shop, name, t, adjs, adjSum));
+                }
+            });
+            foot.addView(shareBtn);
+        }
+
+        foot.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
         TextView pay = Ui.pill(this,
                 paid ? "إلغاء الدفع" : "تسجيل الدفع",
                 paid ? Ui.PANEL : soft,
@@ -743,12 +916,291 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Bottom sheet showing orders in the currently open shift with quick filter chips. */
-    private void showShiftOrdersSheet(final Db.ShiftRow shift, final int initialShop) {
-        final int fAll = 0, fCash = 1, fVisa = 2, fDisc = 3, fShopBase = 100;
-        final LinearLayout content = Ui.column(this);
+    // #4 Manual adjustment dialog (advance / canceled order / expense / price diff)
+    private void showAdjustmentDialog(final Db.ShiftRow shift, final int shop) {
+        final int[] sign = {-1}; // -1 = deduct from restaurant due (expense/advance), +1 = add to due
+        LinearLayout wrap = Ui.column(this);
+        wrap.setPadding(Ui.dp(18), Ui.dp(10), Ui.dp(18), Ui.dp(6));
+
+        LinearLayout toggle = Ui.row(this);
+        final TextView minusBtn = Ui.pill(this, "خصم / مصاريف (−)", Ui.GREEN, Ui.ON_ACCENT, 12f);
+        final TextView plusBtn = Ui.pill(this, "زيادة للمطعم (+)", Ui.PANEL, Ui.INK, 12f);
+        minusBtn.setPadding(0, Ui.dp(9), 0, Ui.dp(9));
+        plusBtn.setPadding(0, Ui.dp(9), 0, Ui.dp(9));
+        toggle.addView(minusBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        toggle.addView(Ui.hgap(this, 8));
+        toggle.addView(plusBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final Runnable paintSign = new Runnable() {
+            @Override
+            public void run() {
+                minusBtn.setBackground(Ui.ripple(sign[0] < 0 ? Ui.GREEN : Ui.PANEL, 12, 0, 0));
+                minusBtn.setTextColor(sign[0] < 0 ? Ui.ON_ACCENT : Ui.INK);
+                plusBtn.setBackground(Ui.ripple(sign[0] > 0 ? Ui.DANGER : Ui.PANEL, 12, 0, 0));
+                plusBtn.setTextColor(sign[0] > 0 ? Ui.ON_ACCENT : Ui.INK);
+            }
+        };
+        minusBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sign[0] = -1; paintSign.run(); }
+        });
+        plusBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sign[0] = 1; paintSign.run(); }
+        });
+        wrap.addView(toggle);
+        wrap.addView(Ui.gap(this, 10));
+
+        wrap.addView(Ui.tv(this, "المبلغ (ج.م)", 12f, Ui.MUTED, true));
+        final EditText amtEt = Ui.input(this, "0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 16f);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ap.topMargin = Ui.dp(5);
+        wrap.addView(amtEt, ap);
+
+        wrap.addView(Ui.gap(this, 10));
+        wrap.addView(Ui.tv(this, "السبب (مثال: سلفة، أوردر ملغي، فرق سعر)", 12f, Ui.MUTED, true));
+        final EditText noteEt = Ui.input(this, "السبب", InputType.TYPE_CLASS_TEXT, 14.5f);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        np.topMargin = Ui.dp(5);
+        wrap.addView(noteEt, np);
+
+        AlertDialog.Builder b = Ui.dialog(this, "تسوية يدوية — " + Db.name(shop));
+        b.setView(wrap);
+        b.setPositiveButton("إضافة", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int w) {
+                double v = Ui.parseNumber(amtEt.getText().toString());
+                if (v <= 0) {
+                    Ui.toast(MainActivity.this, "اكتب مبلغ أكبر من صفر");
+                    return;
+                }
+                db.addAdjustment(shift.id, shop, sign[0] * v, noteEt.getText().toString());
+                render(true);
+                Ui.toast(MainActivity.this, "اتضافت التسوية ✓");
+            }
+        });
+        b.setNegativeButton("إلغاء", null);
+        b.show();
+    }
+
+    // #2 Nightly Cash Counter sheet
+    private void showCashCounterSheet(final double expectedCash) {
+        final int[] denoms = {200, 100, 50, 20, 10, 5, 1};
+        final int[] counts = new int[denoms.length];
+        LinearLayout content = Ui.column(this);
         final Dialog[] ref = new Dialog[1];
-        final int[] filter = {initialShop >= 0 ? fShopBase + initialShop : fAll};
+
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.tv(this, "عدّ الفلوس (المطابقة)", 18f, Ui.INK, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        FrameLayout xBtn = Ui.iconBtn(this, "close", Ui.PANEL, Ui.MUTED, 0, 34, 16, "إغلاق");
+        xBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (ref[0] != null) ref[0].dismiss(); }
+        });
+        head.addView(xBtn);
+        content.addView(head);
+        content.addView(Ui.gap(this, 8));
+
+        final LinearLayout resultCard = Ui.card(this);
+        resultCard.setBackground(Ui.box(Ui.PANEL, 16, Ui.LINE, 1));
+        resultCard.setPadding(Ui.dp(14), Ui.dp(11), Ui.dp(14), Ui.dp(11));
+        final TextView countedTv = Ui.tv(this, Ui.eg(0), 22f, Ui.INK, true);
+        final TextView expectedTv = Ui.tv(this, "المفروض يكون معاك: " + Ui.eg(expectedCash), 12f, Ui.MUTED, false);
+        final TextView diffTv = Ui.tv(this, "", 13f, Ui.MUTED, true);
+        resultCard.addView(Ui.tv(this, "الفلوس اللي عدّيتها:", 11.5f, Ui.MUTED, true));
+        resultCard.addView(countedTv);
+        resultCard.addView(expectedTv);
+        resultCard.addView(Ui.gap(this, 3));
+        resultCard.addView(diffTv);
+        content.addView(resultCard);
+        content.addView(Ui.gap(this, 10));
+
+        final EditText[] inputs = new EditText[denoms.length];
+        final Runnable update = new Runnable() {
+            @Override
+            public void run() {
+                double sum = 0;
+                for (int i = 0; i < denoms.length; i++) {
+                    sum += counts[i] * denoms[i];
+                }
+                sum = Db.r2(sum);
+                countedTv.setText(Ui.eg(sum));
+                double diff = Db.r2(sum - expectedCash);
+                if (Math.abs(diff) < 0.01) {
+                    diffTv.setText("مظبوط بالظبط ✓");
+                    diffTv.setTextColor(Ui.GREEN);
+                } else if (diff > 0) {
+                    diffTv.setText("زيادة معاك: +" + Ui.eg(diff));
+                    diffTv.setTextColor(Ui.CASH);
+                } else {
+                    diffTv.setText("عجز: " + Ui.eg(diff));
+                    diffTv.setTextColor(Ui.DANGER);
+                }
+            }
+        };
+
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout list = Ui.column(this);
+        for (int i = 0; i < denoms.length; i++) {
+            final int idx = i;
+            LinearLayout row = Ui.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
+
+            TextView label = Ui.tv(this, denoms[i] + " ج.م", 14.5f, Ui.INK, true);
+            row.addView(label, new LinearLayout.LayoutParams(Ui.dp(74), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            TextView minus = Ui.pill(this, "−", Ui.PANEL, Ui.INK, 15f);
+            minus.setPadding(Ui.dp(14), Ui.dp(6), Ui.dp(14), Ui.dp(6));
+            row.addView(minus);
+            row.addView(Ui.hgap(this, 6));
+
+            final EditText cnt = Ui.input(this, "0", InputType.TYPE_CLASS_NUMBER, 15f);
+            cnt.setGravity(Gravity.CENTER);
+            cnt.setPadding(Ui.dp(6), Ui.dp(7), Ui.dp(6), Ui.dp(7));
+            inputs[i] = cnt;
+            row.addView(cnt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            row.addView(Ui.hgap(this, 6));
+            TextView plus = Ui.pill(this, "+", Ui.GREEN_SOFT, Ui.GREEN, 15f);
+            plus.setPadding(Ui.dp(14), Ui.dp(6), Ui.dp(14), Ui.dp(6));
+            row.addView(plus);
+
+            cnt.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void afterTextChanged(Editable s) {
+                    counts[idx] = (int) Math.max(0, Math.round(Ui.parseNumber(s.toString())));
+                    update.run();
+                }
+            });
+            minus.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (counts[idx] > 0) {
+                        counts[idx]--;
+                        inputs[idx].setText(counts[idx] == 0 ? "" : String.valueOf(counts[idx]));
+                    }
+                }
+            });
+            plus.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    counts[idx]++;
+                    inputs[idx].setText(String.valueOf(counts[idx]));
+                }
+            });
+            list.addView(row);
+        }
+        sv.addView(list);
+        int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.44f);
+        content.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
+        content.addView(Ui.gap(this, 10));
+
+        TextView clearBtn = Ui.button(this, "تصفير الكل", Ui.PANEL, Ui.MUTED, 13.5f);
+        clearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                for (int i = 0; i < denoms.length; i++) {
+                    counts[i] = 0;
+                    inputs[i].setText("");
+                }
+                update.run();
+            }
+        });
+        content.addView(clearBtn);
+
+        update.run();
+        ref[0] = Ui.sheet(this, content, true);
+        ref[0].show();
+    }
+
+    // #3 Ready-to-share WhatsApp settlement messages
+    private String buildShopMessage(Db.ShiftRow shift, int shop, String name, Db.Totals t,
+                                    List<Db.Adjustment> adjs, double adjSum) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("تقفيلة ").append(name).append("\n");
+        sb.append(Shift.label(shift.day)).append(" • شفت من ").append(Shift.time(shift.started)).append("\n");
+        sb.append("──────────\n");
+        sb.append("عدد الأوردرات: ").append(t.n).append("\n");
+        sb.append("المبيعات: ").append(Ui.eg(t.sales)).append("\n");
+        sb.append("التوصيل: ").append(Ui.eg(t.fee)).append("\n");
+        if (t.discount > 0) {
+            sb.append("بروموكود: ").append(Ui.eg(t.discount)).append("\n");
+        }
+        sb.append("الفيزا: ").append(Ui.eg(t.visa)).append("\n");
+        sb.append("الكاش في إيدي: ").append(Ui.eg(Db.r2(t.cash + adjSum))).append("\n");
+        if (adjs != null && !adjs.isEmpty()) {
+            sb.append("تعديلات / مصاريف:\n");
+            for (Db.Adjustment a : adjs) {
+                String nt = a.note.length() > 0 ? a.note : (a.amount < 0 ? "خصم" : "زيادة");
+                sb.append("• ").append(nt).append(": ").append(signedEg(a.amount)).append("\n");
+            }
+        }
+        sb.append("──────────\n");
+        sb.append("المستحق للمطعم: ").append(Ui.eg(Db.r2(t.net + adjSum)));
+        if (shift.paid(shop)) {
+            sb.append(" (مدفوع ✓)");
+        }
+        return sb.toString();
+    }
+
+    private String buildShiftMessage(Db.ShiftRow shift, Map<Integer, Db.Totals> byShop,
+                                     Map<Integer, List<Db.Adjustment>> adjsByShop, Db.Totals all) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("تقفيلة الشفت الكاملة\n");
+        sb.append(Shift.label(shift.day)).append(" • من ").append(Shift.time(shift.started)).append("\n");
+        double totalAdj = 0;
+        for (Map.Entry<Integer, Db.Totals> e : byShop.entrySet()) {
+            Db.Totals st = e.getValue();
+            double aSum = sumAdj(adjsByShop.get(e.getKey()));
+            if (st.n == 0 && aSum == 0) continue;
+            totalAdj = Db.r2(totalAdj + aSum);
+            sb.append("──────────\n");
+            sb.append(Db.name(e.getKey())).append(" (").append(st.n).append(" أوردر)\n");
+            sb.append("كاش: ").append(Ui.money(st.cash))
+                    .append(" • فيزا: ").append(Ui.money(st.visa))
+                    .append(" • توصيل: ").append(Ui.money(st.fee)).append("\n");
+            if (st.discount > 0) {
+                sb.append("بروموكود: ").append(Ui.eg(st.discount)).append("\n");
+            }
+            if (aSum != 0) {
+                sb.append("تعديلات: ").append(signedEg(aSum)).append("\n");
+            }
+            sb.append("المستحق: ").append(Ui.eg(Db.r2(st.net + aSum)))
+                    .append(shift.paid(e.getKey()) ? " (مدفوع ✓)" : "").append("\n");
+        }
+        sb.append("══════════\n");
+        sb.append("إجمالي الأوردرات: ").append(all.n).append("\n");
+        sb.append("إجمالي التوصيل: ").append(Ui.eg(all.fee)).append("\n");
+        sb.append("إجمالي الفيزا: ").append(Ui.eg(all.visa)).append("\n");
+        if (all.discount > 0) {
+            sb.append("إجمالي البروموكود: ").append(Ui.eg(all.discount)).append("\n");
+        }
+        sb.append("الكاش في إيدي: ").append(Ui.eg(Db.r2(all.cash + totalAdj))).append("\n");
+        sb.append("صافي الشفت للمطاعم: ").append(Ui.eg(Db.r2(all.net + totalAdj)));
+        return sb.toString();
+    }
+
+    private static double sumAdj(List<Db.Adjustment> list) {
+        if (list == null || list.isEmpty()) return 0;
+        double s = 0;
+        for (Db.Adjustment a : list) s += a.amount;
+        return Db.r2(s);
+    }
+
+    private static String signedEg(double v) {
+        double r = Db.r2(v);
+        if (r > 0) return "\u200E+" + Ui.money(r) + "\u200E ج.م";
+        return Ui.eg(r);
+    }
+
+    /** Bottom sheet showing orders in the currently open shift with dynamic filter chips and working Undo snackbar. */
+    private void showShiftOrdersSheet(final Db.ShiftRow shift, final int initialShop) {
+        final FrameLayout snackHost = new FrameLayout(this);
+        final LinearLayout content = Ui.column(this);
+        snackHost.addView(content);
+        final Dialog[] ref = new Dialog[1];
+        final int[] filter = {initialShop >= 0 ? Ui.F_SHOP_BASE + initialShop : Ui.F_ALL};
 
         final Runnable[] redraw = new Runnable[1];
         redraw[0] = new Runnable() {
@@ -758,11 +1210,9 @@ public class MainActivity extends Activity {
                 List<Db.Order> raw = db.ordersOfShift(shift.id, Db.NEW);
                 List<Db.Order> shown = new ArrayList<>();
                 for (Db.Order o : raw) {
-                    if (filter[0] == fAll) shown.add(o);
-                    else if (filter[0] >= fShopBase && o.shop == (filter[0] - fShopBase)) shown.add(o);
-                    else if (filter[0] == fCash && !o.visa) shown.add(o);
-                    else if (filter[0] == fVisa && o.visa) shown.add(o);
-                    else if (filter[0] == fDisc && o.discount > 0) shown.add(o);
+                    if (Ui.matchesFilter(o, filter[0])) {
+                        shown.add(o);
+                    }
                 }
 
                 LinearLayout head = Ui.row(MainActivity.this);
@@ -770,75 +1220,33 @@ public class MainActivity extends Activity {
                 head.addView(Ui.tv(MainActivity.this,
                         "أوردرات الشفت (" + shown.size() + ")", 17f, Ui.INK, true),
                         new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                FrameLayout closeBtn = new FrameLayout(MainActivity.this);
-                closeBtn.setBackground(Ui.ripple(Ui.PANEL, 12, 0, 0));
-                closeBtn.setClickable(true);
-                View xIc = Ui.icon(MainActivity.this, "close", Ui.MUTED, 16);
-                FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(Ui.dp(16), Ui.dp(16));
-                xp.gravity = Gravity.CENTER;
-                closeBtn.addView(xIc, xp);
+                FrameLayout closeBtn = Ui.iconBtn(MainActivity.this, "close", Ui.PANEL, Ui.MUTED, 0, 34, 16, "إغلاق");
                 closeBtn.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        if (ref[0] != null) ref[0].dismiss();
-                    }
+                    @Override public void onClick(View v) { if (ref[0] != null) ref[0].dismiss(); }
                 });
-                head.addView(closeBtn, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
+                head.addView(closeBtn);
                 content.addView(head);
                 content.addView(Ui.gap(MainActivity.this, 10));
 
-                // Quick dynamic filter chips
-                HorizontalScrollView hsv = new HorizontalScrollView(MainActivity.this);
-                hsv.setHorizontalScrollBarEnabled(false);
-                LinearLayout chipRow = Ui.row(MainActivity.this);
-                java.util.LinkedHashSet<Integer> shopIds = new java.util.LinkedHashSet<>();
-                for (Db.Shop s : db.activeShops()) {
-                    shopIds.add(s.id);
-                }
-                for (Db.Order o : raw) {
-                    shopIds.add(o.shop);
-                }
-                List<Integer> fIds = new ArrayList<>();
-                List<String> fLabels = new ArrayList<>();
-                List<Integer> fColors = new ArrayList<>();
-                fIds.add(fAll); fLabels.add("الكل"); fColors.add(Ui.GREEN);
-                for (int sid : shopIds) {
-                    fIds.add(fShopBase + sid);
-                    fLabels.add(Db.name(sid));
-                    fColors.add(Ui.shopColor(sid));
-                }
-                fIds.add(fCash); fLabels.add("كاش"); fColors.add(Ui.CASH);
-                fIds.add(fVisa); fLabels.add("فيزا"); fColors.add(Ui.VISA);
-                fIds.add(fDisc); fLabels.add("بخصم"); fColors.add(Ui.CASH);
-
-                for (int i = 0; i < fIds.size(); i++) {
-                    final int fid = fIds.get(i);
-                    boolean on = filter[0] == fid;
-                    TextView ch = Ui.pill(MainActivity.this, fLabels.get(i),
-                            on ? fColors.get(i) : Ui.PANEL, on ? Ui.ON_ACCENT : Ui.INK, 12f);
-                    ch.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            filter[0] = fid;
-                            redraw[0].run();
-                        }
-                    });
-                    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (i > 0) cp.setMargins(0, 0, Ui.dp(6), 0);
-                    chipRow.addView(ch, cp);
-                }
-                hsv.addView(chipRow);
-                content.addView(hsv);
+                content.addView(Ui.buildFilterChips(MainActivity.this, db, raw, filter[0], new Ui.FilterListener() {
+                    @Override
+                    public void onSelect(int filterId) {
+                        filter[0] = filterId;
+                        redraw[0].run();
+                    }
+                }));
                 content.addView(Ui.gap(MainActivity.this, 10));
 
                 ScrollView listScroll = new ScrollView(MainActivity.this);
                 listScroll.setVerticalScrollBarEnabled(false);
                 LinearLayout list = Ui.column(MainActivity.this);
+                int estDp = 40;
                 if (shown.isEmpty()) {
                     list.addView(Ui.tv(MainActivity.this, "مفيش أوردرات في الفلتر ده", 13f, Ui.MUTED, false));
+                    estDp = 64;
                 } else {
                     for (final Db.Order o : shown) {
+                        estDp += 84 + (o.isSplit() ? 22 : 0) + (o.note != null && o.note.trim().length() > 0 ? 22 : 0);
                         LinearLayout oc = Ui.orderCard(MainActivity.this, o, false);
                         oc.setOnClickListener(new View.OnClickListener() {
                             @Override
@@ -852,7 +1260,7 @@ public class MainActivity extends Activity {
                         oc.setOnLongClickListener(new View.OnLongClickListener() {
                             @Override
                             public boolean onLongClick(View v) {
-                                askDeleteFromSheet(o, redraw[0]);
+                                askDeleteFromSheet(o, snackHost, redraw[0]);
                                 return true;
                             }
                         });
@@ -863,17 +1271,16 @@ public class MainActivity extends Activity {
                 listScroll.addView(list);
                 int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.56f);
                 content.addView(listScroll, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        Math.min(maxH, Ui.dp(shown.size() * 88 + 40))));
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxH, Ui.dp(estDp))));
             }
         };
 
         redraw[0].run();
-        ref[0] = Ui.sheet(this, content, false);
+        ref[0] = Ui.sheet(this, snackHost, false);
         ref[0].show();
     }
 
-    private void askDeleteFromSheet(final Db.Order o, final Runnable onDone) {
+    private void askDeleteFromSheet(final Db.Order o, final FrameLayout snackHost, final Runnable refreshSheet) {
         AlertDialog.Builder b = Ui.dialog(this, "تمسح الأوردر " + o.invoice + "؟");
         b.setMessage(Db.name(o.shop) + " • " + Ui.eg(o.payable())
                 + (o.discount > 0 ? " (بعد خصم " + Ui.money(o.discount) + ")" : ""));
@@ -881,12 +1288,13 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(DialogInterface d, int w) {
                 db.deleteOrder(o.id);
-                onDone.run();
+                refreshSheet.run();
                 render(true);
-                Ui.snack(outer, MainActivity.this, "اتمسح أوردر " + o.invoice, "تراجع", new Runnable() {
+                Ui.snack(snackHost, MainActivity.this, "اتمسح أوردر " + o.invoice, "تراجع", new Runnable() {
                     @Override
                     public void run() {
                         db.restoreOrder(o);
+                        refreshSheet.run();
                         render(true);
                     }
                 });
@@ -896,7 +1304,7 @@ public class MainActivity extends Activity {
         b.show();
     }
 
-    /** Fast 1-handed modal bottom sheet to add an order in seconds right over Home. */
+    /** Fast 1-handed modal bottom sheet to add an order with split payment & change calculator. */
     private void showQuickAddSheet() {
         final List<Db.Shop> activeShops = db.activeShops();
         int initialShop = Prefs.shop(this);
@@ -905,7 +1313,7 @@ public class MainActivity extends Activity {
         }
         final int[] shop = {initialShop};
         final int[] zone = {-1};
-        final boolean[] visa = {false};
+        final int[] payMode = {Db.PAY_CASH};
 
         LinearLayout content = Ui.column(this);
         final Dialog[] ref = new Dialog[1];
@@ -915,15 +1323,7 @@ public class MainActivity extends Activity {
         head.addView(Ui.tv(this, "إضافة سريعة", 18f, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Expand button to open full FormActivity page
-        FrameLayout expandBtn = new FrameLayout(this);
-        expandBtn.setBackground(Ui.ripple(Ui.PANEL, 11, 0, 0));
-        expandBtn.setClickable(true);
-        expandBtn.setContentDescription("فتح الشاشة الكاملة");
-        View exIc = Ui.icon(this, "expand", Ui.MUTED, 16);
-        FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(Ui.dp(16), Ui.dp(16));
-        ep.gravity = Gravity.CENTER;
-        expandBtn.addView(exIc, ep);
+        FrameLayout expandBtn = Ui.iconBtn(this, "expand", Ui.PANEL, Ui.MUTED, 0, 34, 16, "فتح الشاشة الكاملة");
         expandBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -931,34 +1331,29 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(MainActivity.this, FormActivity.class));
             }
         });
-        head.addView(expandBtn, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
+        head.addView(expandBtn);
         head.addView(Ui.hgap(this, 6));
 
-        FrameLayout closeBtn = new FrameLayout(this);
-        closeBtn.setBackground(Ui.ripple(Ui.PANEL, 11, 0, 0));
-        closeBtn.setClickable(true);
-        View clIc = Ui.icon(this, "close", Ui.MUTED, 16);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(Ui.dp(16), Ui.dp(16));
-        cp.gravity = Gravity.CENTER;
-        closeBtn.addView(clIc, cp);
+        FrameLayout closeBtn = Ui.iconBtn(this, "close", Ui.PANEL, Ui.MUTED, 0, 34, 16, "إغلاق");
         closeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (ref[0] != null) ref[0].dismiss();
-            }
+            @Override public void onClick(View v) { if (ref[0] != null) ref[0].dismiss(); }
         });
-        head.addView(closeBtn, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
+        head.addView(closeBtn);
         content.addView(head);
-        content.addView(Ui.gap(this, 10));
+        content.addView(Ui.gap(this, 8));
 
-        // Dynamic shop tabs (equal width for 1-2 shops, horizontal scroll for 3+)
+        ScrollView sheetScroll = new ScrollView(this);
+        sheetScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout body = Ui.column(this);
+
+        // Dynamic shop tabs
         LinearLayout tabs = Ui.row(this);
         final List<TextView> shopBtns = new ArrayList<>();
         boolean scrollShops = activeShops.size() > 2;
         for (int i = 0; i < activeShops.size(); i++) {
             final Db.Shop s = activeShops.get(i);
             TextView tab = Ui.pill(this, s.name, Ui.PANEL, Ui.INK, 13.5f);
-            tab.setPadding(scrollShops ? Ui.dp(16) : 0, Ui.dp(10), scrollShops ? Ui.dp(16) : 0, Ui.dp(10));
+            tab.setPadding(scrollShops ? Ui.dp(16) : 0, Ui.dp(9), scrollShops ? Ui.dp(16) : 0, Ui.dp(9));
             LinearLayout.LayoutParams lp = scrollShops
                     ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -970,82 +1365,161 @@ public class MainActivity extends Activity {
             HorizontalScrollView shv = new HorizontalScrollView(this);
             shv.setHorizontalScrollBarEnabled(false);
             shv.addView(tabs);
-            content.addView(shv);
+            body.addView(shv);
         } else {
-            content.addView(tabs);
+            body.addView(tabs);
         }
-        content.addView(Ui.gap(this, 10));
+        body.addView(Ui.gap(this, 9));
 
-        // Invoice + Total side by side for speed
         LinearLayout numRow = Ui.row(this);
         LinearLayout invCol = Ui.column(this);
-        invCol.addView(Ui.tv(this, "رقم الأوردر", 12f, Ui.MUTED, true));
-        final EditText invEt = quickField("1042", InputType.TYPE_CLASS_NUMBER);
+        invCol.addView(Ui.tv(this, "رقم الأوردر", 11.5f, Ui.MUTED, true));
+        final EditText invEt = qField("1042", InputType.TYPE_CLASS_NUMBER);
         invCol.addView(invEt);
-
         LinearLayout totCol = Ui.column(this);
-        totCol.addView(Ui.tv(this, "الإجمالي (ج.م)", 12f, Ui.MUTED, true));
-        final EditText totEt = quickField("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        totCol.addView(Ui.tv(this, "الإجمالي (ج.م)", 11.5f, Ui.MUTED, true));
+        final EditText totEt = qField("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         totCol.addView(totEt);
-
         numRow.addView(invCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         numRow.addView(Ui.hgap(this, 8));
         numRow.addView(totCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        content.addView(numRow);
-        content.addView(Ui.gap(this, 10));
+        body.addView(numRow);
+        body.addView(Ui.gap(this, 9));
 
-        // Zones horizontal strip
-        content.addView(Ui.tv(this, "المنطقة", 12f, Ui.MUTED, true));
-        content.addView(Ui.gap(this, 5));
+        body.addView(Ui.tv(this, "المنطقة", 11.5f, Ui.MUTED, true));
+        body.addView(Ui.gap(this, 5));
         HorizontalScrollView zh = new HorizontalScrollView(this);
         zh.setHorizontalScrollBarEnabled(false);
         final LinearLayout zoneRow = Ui.row(this);
         zh.addView(zoneRow);
-        content.addView(zh);
-        content.addView(Ui.gap(this, 10));
+        body.addView(zh);
+        body.addView(Ui.gap(this, 9));
 
-        // Delivery fee + Pay toggle
         LinearLayout feePayRow = Ui.row(this);
         feePayRow.setGravity(Gravity.BOTTOM);
         LinearLayout feeCol = Ui.column(this);
-        feeCol.addView(Ui.tv(this, "التوصيل", 12f, Ui.MUTED, true));
-        final EditText feeEt = quickField("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        feeCol.addView(Ui.tv(this, "التوصيل", 11.5f, Ui.MUTED, true));
+        final EditText feeEt = qField("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         feeCol.addView(feeEt);
-        feePayRow.addView(feeCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+        feePayRow.addView(feeCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.75f));
         feePayRow.addView(Ui.hgap(this, 8));
 
         LinearLayout payCol = Ui.column(this);
-        payCol.addView(Ui.tv(this, "الدفع", 12f, Ui.MUTED, true));
+        payCol.addView(Ui.tv(this, "الدفع", 11.5f, Ui.MUTED, true));
         LinearLayout payRow = Ui.row(this);
         payRow.setPadding(0, Ui.dp(5), 0, 0);
-        final TextView pCash = Ui.pill(this, "كاش", Ui.PANEL, Ui.INK, 13f);
-        final TextView pVisa = Ui.pill(this, "فيزا", Ui.PANEL, Ui.INK, 13f);
-        pCash.setPadding(0, Ui.dp(10), 0, Ui.dp(10));
-        pVisa.setPadding(0, Ui.dp(10), 0, Ui.dp(10));
+        final TextView pCash = Ui.pill(this, "كاش", Ui.PANEL, Ui.INK, 12f);
+        final TextView pVisa = Ui.pill(this, "فيزا", Ui.PANEL, Ui.INK, 12f);
+        final TextView pSplit = Ui.pill(this, "مقسّم", Ui.PANEL, Ui.INK, 12f);
+        pCash.setPadding(0, Ui.dp(9), 0, Ui.dp(9));
+        pVisa.setPadding(0, Ui.dp(9), 0, Ui.dp(9));
+        pSplit.setPadding(0, Ui.dp(9), 0, Ui.dp(9));
         payRow.addView(pCash, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        payRow.addView(Ui.hgap(this, 6));
+        payRow.addView(Ui.hgap(this, 4));
         payRow.addView(pVisa, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        payRow.addView(Ui.hgap(this, 4));
+        payRow.addView(pSplit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         payCol.addView(payRow);
-        feePayRow.addView(payCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
-        content.addView(feePayRow);
-        content.addView(Ui.gap(this, 8));
+        feePayRow.addView(payCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.65f));
+        body.addView(feePayRow);
 
-        // Optional promo code discount + short note row
+        // #8 Split payment row (shown only when split selected)
+        final LinearLayout splitRow = Ui.column(this);
+        splitRow.setPadding(0, Ui.dp(7), 0, 0);
+        final EditText visaPartEt = qField("الجزء المدفوع فيزا", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        final TextView splitHint = Ui.tv(this, "", 11.5f, Ui.INFO, true);
+        splitRow.addView(visaPartEt);
+        splitRow.addView(splitHint);
+        splitRow.setVisibility(View.GONE);
+        body.addView(splitRow);
+
+        body.addView(Ui.gap(this, 8));
         LinearLayout discRow = Ui.row(this);
         LinearLayout discCol = Ui.column(this);
         discCol.addView(Ui.tv(this, "خصم بروموكود", 11.5f, Ui.CASH, true));
-        final EditText discEt = quickField("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        final EditText discEt = qField("0", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         discCol.addView(discEt);
         discRow.addView(discCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
         discRow.addView(Ui.hgap(this, 8));
-
         LinearLayout noteCol = Ui.column(this);
         noteCol.addView(Ui.tv(this, "ملاحظة (اختياري)", 11.5f, Ui.MUTED, true));
-        final EditText noteEt = quickField("مثال: خصم يكمل", InputType.TYPE_CLASS_TEXT);
+        final EditText noteEt = qField("مثال: خصم يكمل", InputType.TYPE_CLASS_TEXT);
         noteCol.addView(noteEt);
         discRow.addView(noteCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
-        content.addView(discRow);
-        content.addView(Ui.gap(this, 14));
+        body.addView(discRow);
+
+        // #1 Compact change calculator inside Quick-Add
+        final LinearLayout changeRow = Ui.row(this);
+        changeRow.setGravity(Gravity.CENTER_VERTICAL);
+        changeRow.setPadding(0, Ui.dp(8), 0, 0);
+        final EditText paidEt = qField("العميل دفع كام؟", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        final TextView changeTv = Ui.tv(this, "", 12f, Ui.GREEN, true);
+        changeRow.addView(paidEt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        changeRow.addView(Ui.hgap(this, 8));
+        changeRow.addView(changeTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        body.addView(changeRow);
+
+        sheetScroll.addView(body);
+        int maxBodyH = (int) (getResources().getDisplayMetrics().heightPixels * 0.56f);
+        content.addView(sheetScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        content.addView(Ui.gap(this, 10));
+        // Cap scroll height politely on smaller screens
+        if (sheetScroll.getLayoutParams() != null) {
+            sheetScroll.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (sheetScroll.getHeight() > maxBodyH) {
+                        sheetScroll.getLayoutParams().height = maxBodyH;
+                        sheetScroll.requestLayout();
+                    }
+                }
+            });
+        }
+
+        final Runnable updateHints = new Runnable() {
+            @Override
+            public void run() {
+                double amt = Ui.parseNumber(totEt.getText().toString());
+                double disc = Ui.parseNumber(discEt.getText().toString());
+                double payable = Db.r2(Math.max(0, amt - disc));
+                double cashNeed = payable;
+                if (payMode[0] == Db.PAY_SPLIT) {
+                    double vp = Ui.parseNumber(visaPartEt.getText().toString());
+                    double cp = Db.r2(payable - vp);
+                    if (amt <= 0) {
+                        splitHint.setText("");
+                    } else if (vp <= 0 || vp >= payable) {
+                        splitHint.setText("جزء الفيزا لازم أقل من " + Ui.eg(payable));
+                        splitHint.setTextColor(Ui.DANGER);
+                    } else {
+                        splitHint.setText("الباقي كاش: " + Ui.eg(cp));
+                        splitHint.setTextColor(Ui.INFO);
+                    }
+                    cashNeed = Math.max(0, cp);
+                } else if (payMode[0] == Db.PAY_VISA) {
+                    cashNeed = 0;
+                }
+                double paid = Ui.parseNumber(paidEt.getText().toString());
+                if (paid > 0 && cashNeed > 0) {
+                    double diff = Db.r2(paid - cashNeed);
+                    changeTv.setText(diff >= 0 ? "الباقي: " + Ui.eg(diff) : "ناقص: " + Ui.eg(-diff));
+                    changeTv.setTextColor(diff >= 0 ? Ui.GREEN : Ui.DANGER);
+                } else {
+                    changeTv.setText("حاسبة الباقي");
+                    changeTv.setTextColor(Ui.MUTED);
+                }
+            }
+        };
+        TextWatcher hw = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { updateHints.run(); }
+        };
+        totEt.addTextChangedListener(hw);
+        discEt.addTextChangedListener(hw);
+        visaPartEt.addTextChangedListener(hw);
+        paidEt.addTextChangedListener(hw);
 
         final Runnable paintShops = new Runnable() {
             @Override
@@ -1062,10 +1536,15 @@ public class MainActivity extends Activity {
         final Runnable paintPay = new Runnable() {
             @Override
             public void run() {
-                pVisa.setBackground(Ui.ripple(visa[0] ? Ui.VISA : Ui.PANEL, 12, 0, 0));
-                pVisa.setTextColor(visa[0] ? Ui.ON_ACCENT : Ui.INK);
-                pCash.setBackground(Ui.ripple(!visa[0] ? Ui.CASH : Ui.PANEL, 12, 0, 0));
-                pCash.setTextColor(!visa[0] ? Ui.ON_ACCENT : Ui.INK);
+                pCash.setBackground(Ui.ripple(payMode[0] == Db.PAY_CASH ? Ui.CASH : Ui.PANEL, 11, 0, 0));
+                pCash.setTextColor(payMode[0] == Db.PAY_CASH ? Ui.ON_ACCENT : Ui.INK);
+                pVisa.setBackground(Ui.ripple(payMode[0] == Db.PAY_VISA ? Ui.VISA : Ui.PANEL, 11, 0, 0));
+                pVisa.setTextColor(payMode[0] == Db.PAY_VISA ? Ui.ON_ACCENT : Ui.INK);
+                pSplit.setBackground(Ui.ripple(payMode[0] == Db.PAY_SPLIT ? Ui.INFO : Ui.PANEL, 11, 0, 0));
+                pSplit.setTextColor(payMode[0] == Db.PAY_SPLIT ? Ui.ON_ACCENT : Ui.INK);
+                splitRow.setVisibility(payMode[0] == Db.PAY_SPLIT ? View.VISIBLE : View.GONE);
+                changeRow.setVisibility(payMode[0] == Db.PAY_VISA ? View.GONE : View.VISIBLE);
+                updateHints.run();
             }
         };
         final Runnable[] paintZones = new Runnable[1];
@@ -1079,8 +1558,7 @@ public class MainActivity extends Activity {
                     final int idx = i;
                     final Db.Zone z = zs.get(i);
                     boolean on = zone[0] == idx;
-                    TextView chip = Ui.pill(MainActivity.this,
-                            z.chipText(),
+                    TextView chip = Ui.pill(MainActivity.this, z.chipText(),
                             on ? accent : Ui.PANEL, on ? Ui.ON_ACCENT : Ui.INK, 12f);
                     chip.setOnClickListener(new View.OnClickListener() {
                         @Override
@@ -1090,9 +1568,7 @@ public class MainActivity extends Activity {
                             paintZones[0].run();
                         }
                     });
-                    if (i > 0) {
-                        zoneRow.addView(Ui.hgap(MainActivity.this, 6));
-                    }
+                    if (i > 0) zoneRow.addView(Ui.hgap(MainActivity.this, 6));
                     zoneRow.addView(chip);
                 }
             }
@@ -1121,18 +1597,13 @@ public class MainActivity extends Activity {
             });
         }
         pCash.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                visa[0] = false;
-                paintPay.run();
-            }
+            @Override public void onClick(View v) { payMode[0] = Db.PAY_CASH; paintPay.run(); }
         });
         pVisa.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                visa[0] = true;
-                paintPay.run();
-            }
+            @Override public void onClick(View v) { payMode[0] = Db.PAY_VISA; paintPay.run(); }
+        });
+        pSplit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { payMode[0] = Db.PAY_SPLIT; paintPay.run(); }
         });
         paintShops.run();
         paintPay.run();
@@ -1143,66 +1614,35 @@ public class MainActivity extends Activity {
         saveBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String inv = invEt.getText().toString().trim();
-                if (inv.length() == 0) {
-                    Ui.toast(MainActivity.this, "اكتب رقم الأوردر");
+                Ui.OrderDraft d = new Ui.OrderDraft();
+                String err = Ui.validateOrder(
+                        invEt.getText().toString(),
+                        totEt.getText().toString(),
+                        discEt.getText().toString(),
+                        feeEt.getText().toString(),
+                        payMode[0],
+                        visaPartEt.getText().toString(),
+                        noteEt.getText().toString(),
+                        d);
+                if (err != null) {
+                    Ui.toast(MainActivity.this, err);
                     return;
                 }
-                double amount;
-                try {
-                    amount = Double.parseDouble(Ui.cleanNumber(totEt.getText().toString()));
-                } catch (Exception e) {
-                    amount = 0;
-                }
-                if (amount <= 0) {
-                    Ui.toast(MainActivity.this, "اكتب إجمالي الأوردر");
-                    return;
-                }
-                String rawDisc = discEt.getText().toString().trim();
-                if (rawDisc.startsWith("-") || rawDisc.startsWith("−")) {
-                    Ui.toast(MainActivity.this, "قيمة الخصم مش ينفع تكون سالبة");
-                    return;
-                }
-                double disc = 0;
-                try {
-                    String cd = Ui.cleanNumber(rawDisc);
-                    disc = cd.length() == 0 ? 0 : Double.parseDouble(cd);
-                } catch (Exception ignored) {
-                }
-                if (disc > amount) {
-                    Ui.toast(MainActivity.this, "الخصم مش ينفع يكون أكبر من إجمالي الأوردر");
-                    return;
-                }
-                String rawFee = feeEt.getText().toString().trim();
-                if (rawFee.startsWith("-") || rawFee.startsWith("−")) {
-                    Ui.toast(MainActivity.this, "قيمة التوصيل مش ينفع تكون سالبة");
-                    return;
-                }
-                double delivery;
-                try {
-                    String cleaned = Ui.cleanNumber(rawFee);
-                    delivery = cleaned.length() == 0 ? 0 : Double.parseDouble(cleaned);
-                } catch (Exception e) {
-                    delivery = 0;
-                }
-                String orderNote = noteEt.getText().toString().trim();
                 saveBtn.setEnabled(false);
                 long now = System.currentTimeMillis();
                 Db.ShiftRow open = db.openShift();
                 String day = open != null ? open.day : Shift.today();
-                boolean dup = db.looksDuplicate(shop[0], inv, day);
+                boolean dup = db.looksDuplicate(shop[0], d.invoice, day);
                 long shiftId = db.ensureShift();
-                db.addOrder(shiftId, shop[0], inv, amount, disc, delivery, Math.max(0, zone[0] + 1),
-                        visa[0], now, dup ? Db.REVIEW : Db.NEW, orderNote);
+                db.addOrder(shiftId, shop[0], d.invoice, d.total, d.discount, d.fee,
+                        Math.max(0, zone[0] + 1), d.payMode, d.visaAmount, now,
+                        dup ? Db.REVIEW : Db.NEW, d.note);
                 Prefs.setShop(MainActivity.this, shop[0]);
                 if (ref[0] != null) ref[0].dismiss();
                 pulseNextShop = true;
                 lastToggledShop = shop[0];
                 render(true);
-                Ui.toast(MainActivity.this,
-                        dup ? "نفس الرقم متسجل النهاردة — راح لـ«المراجعة»"
-                                : (disc > 0 ? "اتحفظ ✓ • العميل يدفع " + Ui.eg(Db.r2(amount - disc))
-                                + " • بروموكود " + Ui.money(disc) + " يتسوّى بليل" : "اتحفظ ✓"));
+                Ui.toast(MainActivity.this, Ui.savedOrderToast(d, dup));
             }
         });
         content.addView(saveBtn);
@@ -1211,22 +1651,11 @@ public class MainActivity extends Activity {
         ref[0].show();
     }
 
-    private EditText quickField(String hint, int type) {
-        EditText e = new EditText(this);
-        e.setHint(hint);
-        e.setHintTextColor(Ui.MUTED);
-        e.setTextColor(Ui.INK);
-        e.setTypeface(Ui.font(false));
-        e.setFontFeatureSettings("tnum");
-        e.setTextSize(15.5f);
-        e.setInputType(type);
-        e.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        e.setTextDirection(View.TEXT_DIRECTION_RTL);
-        e.setBackground(Ui.box(Ui.FIELD, 12, Ui.LINE, 1));
-        e.setPadding(Ui.dp(11), Ui.dp(9), Ui.dp(11), Ui.dp(9));
+    private EditText qField(String hint, int type) {
+        EditText e = Ui.input(this, hint, type, 15f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(5);
+        lp.topMargin = Ui.dp(4);
         e.setLayoutParams(lp);
         return e;
     }
@@ -1239,7 +1668,6 @@ public class MainActivity extends Activity {
         LinearLayout pad = Ui.column(this);
         pad.setPadding(Ui.dp(14), Ui.dp(9), Ui.dp(14), Ui.dp(9));
 
-        // Primary sticky CTA opens Quick-Add modal bottom sheet
         LinearLayout cta = Ui.row(this);
         cta.setBackground(Ui.ripple(Ui.GREEN, 14, 0, 0));
         cta.setGravity(Gravity.CENTER);
@@ -1291,38 +1719,68 @@ public class MainActivity extends Activity {
                 : "هيحفظ تقفيلة الشفت بأرقامها: " + t.n + " أوردر، والمستحق للمطاعم "
                 + Ui.eg(t.net)
                 + (t.discount > 0 ? " (منها بروموكود " + Ui.eg(t.discount) + " يتسوّى مع المطعم • كاش في إيدك " + Ui.eg(t.cash) + ")" : "")
-                + ".\nوبعدها الأرقام على الشاشة ترجع صفر، والشفت اللي بعده يبدأ فاضي.");
+                + ".\nوبعدها الأرقام على الشاشة ترجع صفر.");
         b.setPositiveButton("تقفيل", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int w) {
-                doClose(shift);
+                doClose(shift, false);
+            }
+        });
+        // #6 Convenient one-tap close & open new shift option
+        b.setNeutralButton("تقفيل وفتح جديد", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int w) {
+                doClose(shift, true);
             }
         });
         b.setNegativeButton("لأ", (DialogInterface.OnClickListener) null);
         b.show();
     }
 
-    private void doClose(Db.ShiftRow shift) {
+    private void askCloseAndOpen(final Db.ShiftRow shift) {
+        int pending = db.pendingCount(shift.id);
+        if (pending > 0) {
+            AlertDialog.Builder b = Ui.dialog(this, "مش هقفل دلوقتي");
+            b.setMessage("لسه فيه " + pending + " أوردر في «المراجعة». حددهم الأول وبعدها قفّل وافتح شفت جديد.");
+            b.setPositiveButton("تمام", (DialogInterface.OnClickListener) null);
+            b.show();
+            return;
+        }
+        Db.Totals t = db.totalsOfShift(shift.id);
+        AlertDialog.Builder b = Ui.dialog(this, "تقفيل " + Shift.label(shift.day) + " وفتح النهاردة؟");
+        b.setMessage("هيتحفظ شفت امبارح (" + t.n + " أوردر • " + Ui.eg(t.net) + ") على تاريخ "
+                + Shift.label(shift.day) + "، ويتفتح شفت جديد بتاريخ النهاردة فوراً.");
+        b.setPositiveButton("تقفيل وفتح جديد", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int w) {
+                doClose(shift, true);
+            }
+        });
+        b.setNegativeButton("لأ", (DialogInterface.OnClickListener) null);
+        b.show();
+    }
+
+    private void doClose(Db.ShiftRow shift, boolean openNew) {
         Db.ShiftRow fresh = db.shift(shift.id);
         if (fresh == null || fresh.closed != 0) {
             render(false);
             return;
         }
         Db.Totals t = db.totalsOfShift(shift.id);
-        if (t.n == 0) {
-            db.closeShift(shift.id, null, null);
-            notice = "الشفت اتقفل — مفيش أوردرات تتحفظ.";
-            render(true);
-            return;
+        String label = t.n == 0 ? null : "تقفيلة " + Shift.label(shift.day) + " - " + Shift.time(System.currentTimeMillis());
+        if (openNew) {
+            db.closeAndStartShift(shift.id, t.n == 0 ? null : t, label);
+            if (t.n > 0) Exporter.backup(this);
+            notice = "اتقفل شفت " + Shift.label(shift.day) + " وفتحنا شفت جديد لليوم ✓";
+        } else {
+            db.closeShift(shift.id, t.n == 0 ? null : t, label);
+            if (t.n > 0) Exporter.backup(this);
+            notice = t.n == 0
+                    ? "الشفت اتقفل — مفيش أوردرات تتحفظ."
+                    : "اتقفلت وحفظت التقفيلة ✓ — " + t.n + " أوردر، والمستحق للمطاعم " + Ui.eg(t.net)
+                    + (t.discount > 0 ? " (بروموكود: " + Ui.eg(t.discount) + " • كاش في إيدك: " + Ui.eg(t.cash) + ")" : "")
+                    + ". الأرقام رجعت صفر.";
         }
-        String label = "تقفيلة " + Shift.label(shift.day) + " - " + Shift.time(System.currentTimeMillis());
-        db.closeShift(shift.id, t, label);
-        Exporter.backup(this);
-        notice = "اتقفلت وحفظت التقفيلة ✓ — " + t.n + " أوردر، والمستحق للمطاعم " + Ui.eg(t.net)
-                + (t.discount > 0 ? " (بروموكود: " + Ui.eg(t.discount) + " • كاش في إيدك: " + Ui.eg(t.cash) + ")" : "")
-                + ". الأرقام رجعت صفر.";
         render(true);
     }
-
-    // Automatic 4-hour shift closing is intentionally disabled so shifts remain open until closed manually.
 }

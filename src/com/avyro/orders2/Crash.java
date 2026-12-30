@@ -90,33 +90,29 @@ final class Crash {
         }
     }
 
-    private static String version(Context c) {
+    private static PackageInfo packageInfo(Context c) {
         try {
-            PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
-            return info.versionName + " (" + info.getLongVersionCode() + ")";
+            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
         } catch (Throwable e) {
-            return "?";
+            return null;
         }
+    }
+
+    private static String version(Context c) {
+        PackageInfo info = packageInfo(c);
+        return info == null ? "?" : info.versionName + " (" + info.getLongVersionCode() + ")";
     }
 
     /** One report per app version, so an old crash can never block a newer build. */
     private static File file(Context c) {
-        return new File(c.getFilesDir(), PREFIX + versionCode(c) + ".txt");
-    }
-
-    private static long versionCode(Context c) {
-        try {
-            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
-        } catch (Throwable e) {
-            return 0;
-        }
+        PackageInfo info = packageInfo(c);
+        long code = info == null ? 0 : info.getLongVersionCode();
+        return new File(c.getFilesDir(), PREFIX + code + ".txt");
     }
 
     private static void save(Context c, String text) {
-        try {
-            FileOutputStream out = new FileOutputStream(file(c));
+        try (FileOutputStream out = new FileOutputStream(file(c))) {
             out.write(text.getBytes("UTF-8"));
-            out.close();
         } catch (Throwable ignored) {
             // Nothing left to do if even this fails.
         }
@@ -128,15 +124,13 @@ final class Crash {
         if (!file.exists()) {
             return null;
         }
-        try {
-            FileInputStream in = new FileInputStream(file);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (FileInputStream in = new FileInputStream(file);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
             int read;
             while ((read = in.read(buffer)) > 0) {
                 out.write(buffer, 0, read);
             }
-            in.close();
             return out.toString("UTF-8");
         } catch (Throwable e) {
             return null;

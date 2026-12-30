@@ -20,6 +20,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,7 +28,9 @@ import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -365,11 +368,19 @@ final class Ui {
             bottom.addView(dBadge);
             bottom.addView(hgap(c, 5));
         }
-        TextView badge = tv(c, o.visa ? "فيزا" : "كاش", 11.5f, o.visa ? VISA : CASH, true);
-        badge.setBackground(box(o.visa ? VISA_SOFT : CASH_SOFT, 8, 0, 0));
+        String payLabel = o.isSplit() ? "مقسّم" : (o.payMode == Db.PAY_VISA || o.visa ? "فيزا" : "كاش");
+        int payFg = o.isSplit() ? INFO : (o.payMode == Db.PAY_VISA || o.visa ? VISA : CASH);
+        int payBg = o.isSplit() ? (light ? 0xFFE0ECFF : 0xFF17273E) : (o.payMode == Db.PAY_VISA || o.visa ? VISA_SOFT : CASH_SOFT);
+        TextView badge = tv(c, payLabel, 11.5f, payFg, true);
+        badge.setBackground(box(payBg, 8, 0, 0));
         badge.setPadding(dp(10), dp(3), dp(10), dp(3));
         bottom.addView(badge);
         inner.addView(bottom);
+        if (o.isSplit()) {
+            inner.addView(gap(c, 4));
+            inner.addView(tv(c, "فيزا " + money(o.visaPart()) + " • كاش " + money(o.cashPart()),
+                    11.2f, INFO, true));
+        }
         if (o.note != null && o.note.trim().length() > 0) {
             inner.addView(gap(c, 4));
             inner.addView(tv(c, "ملاحظة: " + o.note.trim(), 11.2f, CASH, false));
@@ -696,6 +707,19 @@ final class Ui {
                     p.lineTo(14.5f * s, 14f * s);
                     p.lineTo(14.5f * s, 20f * s);
                     canvas.drawPath(p, paint);
+                } else if ("share".equals(kind)) {
+                    canvas.drawCircle(18f * s, 5.5f * s, 2.3f * s, paint);
+                    canvas.drawCircle(6f * s, 12f * s, 2.3f * s, paint);
+                    canvas.drawCircle(18f * s, 18.5f * s, 2.3f * s, paint);
+                    p.moveTo(8.1f * s, 10.8f * s);
+                    p.lineTo(15.9f * s, 6.7f * s);
+                    p.moveTo(8.1f * s, 13.2f * s);
+                    p.lineTo(15.9f * s, 17.3f * s);
+                    canvas.drawPath(p, paint);
+                } else if ("cash".equals(kind)) {
+                    canvas.drawRoundRect(new RectF(2.5f * s, 6f * s, 21.5f * s, 18f * s),
+                            2.5f * s, 2.5f * s, paint);
+                    canvas.drawCircle(12f * s, 12f * s, 2.7f * s, paint);
                 }
             }
 
@@ -762,6 +786,42 @@ final class Ui {
         });
     }
 
+    /** Converts Arabic-Indic and Persian digits to ASCII digits while preserving letters and symbols. */
+    static String normalizeDigits(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch >= '٠' && ch <= '٩') {
+                sb.append((char) ('0' + (ch - '٠')));
+            } else if (ch >= '۰' && ch <= '۹') {
+                sb.append((char) ('0' + (ch - '۰')));
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
+    static boolean isNegative(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        String t = raw.trim();
+        return t.startsWith("-") || t.startsWith("−");
+    }
+
+    static double parseNumber(String raw) {
+        try {
+            String c = cleanNumber(raw);
+            return c.length() == 0 ? 0 : Double.parseDouble(c);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     static String cleanNumber(String raw) {
         if (raw == null) {
             return "";
@@ -810,6 +870,215 @@ final class Ui {
 
     static void toast(Context c, String s) {
         android.widget.Toast.makeText(c, s, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    static EditText input(Context c, String hint, int type, float textSp) {
+        EditText e = new EditText(c);
+        e.setHint(hint);
+        e.setHintTextColor(MUTED);
+        e.setTextColor(INK);
+        e.setTypeface(font(false));
+        e.setFontFeatureSettings("tnum");
+        e.setTextSize(textSp);
+        e.setInputType(type);
+        e.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        e.setTextDirection(View.TEXT_DIRECTION_RTL);
+        e.setBackground(box(FIELD, 12, LINE, 1));
+        e.setPadding(dp(12), dp(9), dp(12), dp(9));
+        if ((type & InputType.TYPE_TEXT_FLAG_MULTI_LINE) == 0) {
+            e.setSingleLine(true);
+        }
+        return e;
+    }
+
+    static FrameLayout iconBtn(Context c, String kind, int bg, int fg, int stroke,
+                               int sizeDp, int iconDp, String desc) {
+        FrameLayout btn = new FrameLayout(c);
+        btn.setBackground(stroke > 0 ? ripple(bg, 11, stroke, 1) : ripple(bg, 11, 0, 0));
+        btn.setClickable(true);
+        if (desc != null) {
+            btn.setContentDescription(desc);
+        }
+        View ic = icon(c, kind, fg, iconDp);
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp));
+        ip.gravity = Gravity.CENTER;
+        btn.addView(ic, ip);
+        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return btn;
+    }
+
+    static LinearLayout metricPair(Context c, String l1, String v1, int c1,
+                                   String l2, String v2, int c2) {
+        LinearLayout r = row(c);
+        r.addView(tile(c, l1, v1, c1), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r.addView(hgap(c, 6));
+        r.addView(tile(c, l2, v2, c2), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return r;
+    }
+
+    static void addMetricGrid(Context c, LinearLayout parent, Db.Totals t) {
+        parent.addView(metricPair(c, "كاش", money(t.cash), CASH, "فيزا", money(t.visa), VISA));
+        parent.addView(gap(c, 6));
+        parent.addView(metricPair(c, "المبيعات", money(t.sales), INK, "التوصيل", money(t.fee), GREEN));
+    }
+
+    static final int F_ALL = 0;
+    static final int F_CASH = 1;
+    static final int F_VISA = 2;
+    static final int F_SPLIT = 3;
+    static final int F_DISC = 4;
+    static final int F_SHOP_BASE = 100;
+
+    interface FilterListener {
+        void onSelect(int filterId);
+    }
+
+    static boolean matchesFilter(Db.Order o, int filter) {
+        if (filter == F_ALL) return true;
+        if (filter >= F_SHOP_BASE) return o.shop == (filter - F_SHOP_BASE);
+        if (filter == F_CASH) return o.payMode == Db.PAY_CASH || (!o.visa && o.payMode != Db.PAY_SPLIT);
+        if (filter == F_VISA) return o.payMode == Db.PAY_VISA || o.visa;
+        if (filter == F_SPLIT) return o.isSplit();
+        if (filter == F_DISC) return o.discount > 0;
+        return true;
+    }
+
+    static String filterLabel(int f) {
+        if (f >= F_SHOP_BASE) return Db.name(f - F_SHOP_BASE);
+        if (f == F_CASH) return "كاش";
+        if (f == F_VISA) return "فيزا";
+        if (f == F_SPLIT) return "مقسّم";
+        if (f == F_DISC) return "بخصم";
+        return "الكل";
+    }
+
+    static HorizontalScrollView buildFilterChips(Context c, Db db, List<Db.Order> orders,
+                                                 int activeFilter, final FilterListener listener) {
+        HorizontalScrollView hsv = new HorizontalScrollView(c);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = row(c);
+        Set<Integer> shopIds = new LinkedHashSet<>();
+        for (Db.Shop s : db.activeShops()) {
+            shopIds.add(s.id);
+        }
+        for (Db.Order o : orders) {
+            shopIds.add(o.shop);
+        }
+        List<Integer> ids = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        List<Integer> colors = new ArrayList<>();
+        ids.add(F_ALL); labels.add("الكل"); colors.add(GREEN);
+        for (int sid : shopIds) {
+            ids.add(F_SHOP_BASE + sid);
+            labels.add(Db.name(sid));
+            colors.add(shopColor(sid));
+        }
+        ids.add(F_CASH); labels.add("كاش"); colors.add(CASH);
+        ids.add(F_VISA); labels.add("فيزا"); colors.add(VISA);
+        ids.add(F_SPLIT); labels.add("مقسّم"); colors.add(INFO);
+        ids.add(F_DISC); labels.add("بخصم"); colors.add(CASH);
+
+        for (int i = 0; i < ids.size(); i++) {
+            final int fid = ids.get(i);
+            boolean on = activeFilter == fid;
+            TextView ch = pill(c, labels.get(i), on ? colors.get(i) : PANEL, on ? ON_ACCENT : INK, 12f);
+            if (!on) {
+                ch.setBackground(ripple(CARD, 12, LINE, 1));
+            }
+            ch.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (listener != null) {
+                        listener.onSelect(fid);
+                    }
+                }
+            });
+            if (i > 0) {
+                chipRow.addView(hgap(c, 6));
+            }
+            chipRow.addView(ch);
+        }
+        hsv.addView(chipRow);
+        return hsv;
+    }
+
+    static final class OrderDraft {
+        String invoice = "";
+        double total;
+        double discount;
+        double fee;
+        int payMode;
+        double visaAmount;
+        String note = "";
+    }
+
+    /** Validates an order form in one place so Quick-Add and FormActivity always stay identical. */
+    static String validateOrder(String rawInv, String rawTotal, String rawDisc, String rawFee,
+                                int payMode, String rawVisaPart, String rawNote, OrderDraft out) {
+        String inv = normalizeDigits(rawInv == null ? "" : rawInv.trim());
+        if (inv.length() == 0) {
+            return "اكتب رقم الأوردر";
+        }
+        double amount = parseNumber(rawTotal);
+        if (amount <= 0) {
+            return "اكتب إجمالي الأوردر";
+        }
+        if (isNegative(rawDisc)) {
+            return "قيمة الخصم مش ينفع تكون سالبة";
+        }
+        double disc = parseNumber(rawDisc);
+        if (disc > amount) {
+            return "الخصم مش ينفع يكون أكبر من إجمالي الأوردر";
+        }
+        if (isNegative(rawFee)) {
+            return "قيمة التوصيل مش ينفع تكون سالبة";
+        }
+        double delivery = parseNumber(rawFee);
+        double payable = Db.r2(Math.max(0, amount - disc));
+        double visaAmt = 0;
+        if (payMode == Db.PAY_SPLIT) {
+            if (isNegative(rawVisaPart)) {
+                return "قيمة الفيزا مش ينفع تكون سالبة";
+            }
+            visaAmt = Db.r2(parseNumber(rawVisaPart));
+            if (visaAmt <= 0 || visaAmt >= payable) {
+                return "في الدفع المقسّم لازم جزء الفيزا يكون أكبر من 0 وأقل من " + eg(payable);
+            }
+        }
+        out.invoice = inv;
+        out.total = amount;
+        out.discount = disc;
+        out.fee = delivery;
+        out.payMode = payMode;
+        out.visaAmount = visaAmt;
+        out.note = rawNote == null ? "" : rawNote.trim();
+        return null;
+    }
+
+    static String savedOrderToast(OrderDraft d, boolean dup) {
+        if (dup) {
+            return "نفس رقم الأوردر متسجل اليوم — راح لـ«المراجعة»";
+        }
+        double payable = Db.r2(d.total - d.discount);
+        if (d.payMode == Db.PAY_SPLIT) {
+            return "اتحفظ ✓ • مقسّم: فيزا " + money(d.visaAmount) + " + كاش " + money(payable - d.visaAmount);
+        }
+        if (d.discount > 0) {
+            return "اتحفظ ✓ • العميل يدفع " + eg(payable) + " • بروموكود " + money(d.discount) + " يتسوّى بليل";
+        }
+        return "اتحفظ ✓";
+    }
+
+    /** Opens Android's share sheet (WhatsApp / any app) with zero extra permissions. */
+    static void shareText(Context c, String chooserTitle, String text) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            c.startActivity(Intent.createChooser(send, chooserTitle));
+        } catch (Throwable e) {
+            toast(c, "مفيش تطبيق مشاركة متاح");
+        }
     }
 
     static final int TAB_HOME = 0;
