@@ -26,8 +26,8 @@ public class DayActivity extends Activity {
         super.onCreate(b);
         Ui.styleActivity(this);
         db = Db.get(this);
-        day = getIntent().getStringExtra("day");
-        if (day == null) {
+        day = getIntent() == null ? null : getIntent().getStringExtra("day");
+        if (!Shift.isValidDay(day)) {
             day = Shift.today();
         }
         shell = new FrameLayout(this);

@@ -29,9 +29,28 @@ final class Shift {
         return dayOf(System.currentTimeMillis());
     }
 
-    static Date parse(String day) {
+    static boolean isValidDay(String day) {
+        if (day == null || !day.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            return false;
+        }
         try {
-            return f("yyyy-MM-dd", Locale.US).parse(day);
+            SimpleDateFormat s = f("yyyy-MM-dd", Locale.US);
+            s.setLenient(false);
+            s.parse(day);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static Date parse(String day) {
+        if (day == null) {
+            return new Date();
+        }
+        try {
+            SimpleDateFormat s = f("yyyy-MM-dd", Locale.US);
+            s.setLenient(false);
+            return s.parse(day);
         } catch (Exception e) {
             return new Date();
         }

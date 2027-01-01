@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds one signed APK with the Android SDK tools directly: no Gradle, no network.
 set -e
+umask 077
 JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}
 if [ -z "$BT" ]; then
   if [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
@@ -20,7 +21,7 @@ if [ -z "$JAR" ]; then
 fi
 APP=$(cd "$(dirname "$0")" && pwd)
 OUT=$APP/out
-NAME=Orders2-v5.1.apk
+NAME=Orders2-v5.2.apk
 KS_DIR=/home/antigravity/orders2-release-keys
 KS_FILE=${KS_FILE:-$KS_DIR/release.jks}
 
@@ -41,7 +42,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" \
   --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" \
   --min-sdk-version 29 --target-sdk-version 34 \
-  --version-code 42 --version-name 5.1 --auto-add-overlay "$OUT/res.zip"
+  --version-code 43 --version-name 5.2 --auto-add-overlay "$OUT/res.zip"
 
 find "$APP/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -Xlint:all -encoding UTF-8 -source 1.8 -target 1.8 \
@@ -54,7 +55,7 @@ javac -Xlint:all -encoding UTF-8 -source 1.8 -target 1.8 \
 
 "$BT/apksigner" sign --ks "$KS_FILE" \
   --ks-pass env:KS_PASS --key-pass env:KS_PASS \
-  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+  --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
   --out "$OUT/$NAME" "$OUT/aligned.apk"
 
 "$BT/apksigner" verify --print-certs "$OUT/$NAME" | head -6

@@ -22,7 +22,9 @@ final class Prefs {
             String[] parts = raw.split(",");
             for (int i = 0; i < out.length && i < parts.length; i++) {
                 try {
-                    out[i] = Double.parseDouble(parts[i].trim());
+                    double val = Double.parseDouble(parts[i].trim());
+                    out[i] = (!Double.isNaN(val) && !Double.isInfinite(val) && val >= 0 && val <= 100000)
+                            ? val : ZONES[i];
                 } catch (Exception e) {
                     out[i] = ZONES[i];
                 }
@@ -32,11 +34,12 @@ final class Prefs {
     }
 
     static int target(Context c) {
-        return p(c).getInt("target", 30);
+        int t = p(c).getInt("target", 30);
+        return Math.max(1, Math.min(1000, t));
     }
 
     static void setTarget(Context c, int t) {
-        p(c).edit().putInt("target", Math.max(1, t)).apply();
+        p(c).edit().putInt("target", Math.max(1, Math.min(1000, t))).apply();
     }
 
     static boolean counts(Context c) {

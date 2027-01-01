@@ -21,13 +21,20 @@ final class Exporter {
     }
 
     private static String q(String s) {
-        if (s == null) {
+        if (s == null || s.isEmpty()) {
             return "";
         }
-        if (s.indexOf(',') < 0 && s.indexOf('"') < 0 && s.indexOf('\n') < 0) {
-            return s;
+        String safe = s;
+        char first = safe.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@'
+                || first == '\t' || first == '\r') {
+            safe = "'" + safe;
         }
-        return "\"" + s.replace("\"", "\"\"") + "\"";
+        if (safe.indexOf(',') < 0 && safe.indexOf('"') < 0
+                && safe.indexOf('\n') < 0 && safe.indexOf('\r') < 0) {
+            return safe;
+        }
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     private static String n(double v) {
@@ -93,25 +100,29 @@ final class Exporter {
         return sb.toString();
     }
 
-    /** A copy on the phone at every closing, so a lost phone is not a lost day. */
+    /** Stores safety copies in app-private internal storage only (never shared external storage). */
     static void backup(Context c) {
         try {
-            File dir = c.getExternalFilesDir("backups");
-            if (dir == null) {
-                dir = new File(c.getFilesDir(), "backups");
-            }
+            File dir = new File(c.getFilesDir(), "backups");
             if (!dir.exists() && !dir.mkdirs()) {
                 return;
             }
             java.text.SimpleDateFormat stamp = new java.text.SimpleDateFormat("HHmmss", java.util.Locale.US);
             stamp.setTimeZone(Shift.TZ);
-            File file = new File(dir, "backup-" + Shift.today() + "-"
-                    + stamp.format(new java.util.Date())
-                    + ".csv");
-            try (FileOutputStream out = new FileOutputStream(file)) {
+            String baseName = "backup-" + Shift.today() + "-" + stamp.format(new java.util.Date());
+            File tmp = new File(dir, baseName + ".tmp");
+            File file = new File(dir, baseName + ".csv");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(BOM);
                 out.write(csv(c).getBytes("UTF-8"));
+                out.getFD().sync();
             }
+            if (!tmp.renameTo(file)) {
+                tmp.delete();
+                return;
+            }
+            // Remove any legacy unencrypted backups previously placed in shared app-external storage.
+            cleanupLegacyExternalBackups(c);
             File[] all = dir.listFiles();
             if (all != null && all.length > KEEP) {
                 Arrays.sort(all, new Comparator<File>() {
@@ -126,6 +137,25 @@ final class Exporter {
             }
         } catch (Exception ignored) {
             // A copy that fails never blocks the closing itself.
+        }
+    }
+
+    private static void cleanupLegacyExternalBackups(Context c) {
+        try {
+            File ext = c.getExternalFilesDir("backups");
+            if (ext == null || !ext.exists()) {
+                return;
+            }
+            File[] old = ext.listFiles();
+            if (old != null) {
+                for (File f : old) {
+                    if (f.isFile() && f.getName().endsWith(".csv")) {
+                        f.delete();
+                    }
+                }
+            }
+            ext.delete();
+        } catch (Throwable ignored) {
         }
     }
 }

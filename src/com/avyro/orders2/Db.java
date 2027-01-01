@@ -390,8 +390,8 @@ final class Db extends SQLiteOpenHelper {
                 ContentValues v = new ContentValues();
                 v.put("shop", shopId);
                 v.put("idx", i + 1);
-                v.put("label", z.label == null ? "" : z.label.trim());
-                v.put("fee", Math.max(0, r2(z.fee)));
+                v.put("label", clampText(z.label, 80));
+                v.put("fee", Math.max(0, r2(finite(z.fee))));
                 d.insert("shop_zones", null, v);
             }
             d.setTransactionSuccessful();
@@ -466,30 +466,44 @@ final class Db extends SQLiteOpenHelper {
     }
 
     int addShop(String name, int colorIdx) {
+        String cleanName = clampText(name, 60);
+        if (cleanName.isEmpty()) {
+            return -1;
+        }
         SQLiteDatabase d = getWritableDatabase();
         int nextId = 0;
         int nextSort = 0;
-        Cursor c = d.rawQuery("SELECT COALESCE(MAX(id), -1), COALESCE(MAX(sort_order), -1) FROM shops", null);
-        if (c.moveToFirst()) {
-            nextId = c.getInt(0) + 1;
-            nextSort = c.getInt(1) + 1;
+        d.beginTransaction();
+        try {
+            Cursor c = d.rawQuery("SELECT COALESCE(MAX(id), -1), COALESCE(MAX(sort_order), -1) FROM shops", null);
+            if (c.moveToFirst()) {
+                nextId = c.getInt(0) + 1;
+                nextSort = c.getInt(1) + 1;
+            }
+            c.close();
+            ContentValues v = new ContentValues();
+            v.put("id", nextId);
+            v.put("name", cleanName);
+            v.put("color_idx", colorIdx);
+            v.put("sort_order", nextSort);
+            v.put("active", 1);
+            d.insert("shops", null, v);
+            d.setTransactionSuccessful();
+        } finally {
+            d.endTransaction();
         }
-        c.close();
-        ContentValues v = new ContentValues();
-        v.put("id", nextId);
-        v.put("name", name.trim());
-        v.put("color_idx", colorIdx);
-        v.put("sort_order", nextSort);
-        v.put("active", 1);
-        d.insert("shops", null, v);
         reloadShops(d);
         return nextId;
     }
 
     void updateShop(int id, String name, int colorIdx) {
+        String cleanName = clampText(name, 60);
+        if (cleanName.isEmpty()) {
+            return;
+        }
         SQLiteDatabase d = getWritableDatabase();
         ContentValues v = new ContentValues();
-        v.put("name", name.trim());
+        v.put("name", cleanName);
         v.put("color_idx", colorIdx);
         d.update("shops", v, "id = ?", new String[]{String.valueOf(id)});
         reloadShops(d);
@@ -513,10 +527,42 @@ final class Db extends SQLiteOpenHelper {
 
     void deleteShopPermanent(int id) {
         SQLiteDatabase d = getWritableDatabase();
-        d.delete("shop_zones", "shop = ?", new String[]{String.valueOf(id)});
-        d.delete("shops", "id = ?", new String[]{String.valueOf(id)});
+        d.beginTransaction();
+        try {
+            Cursor c = d.rawQuery("SELECT COUNT(*) FROM orders WHERE shop = ?",
+                    new String[]{String.valueOf(id)});
+            int count = c.moveToFirst() ? c.getInt(0) : 0;
+            c.close();
+            if (count > 0) {
+                return;
+            }
+            d.delete("shop_zones", "shop = ?", new String[]{String.valueOf(id)});
+            d.delete("shops", "id = ?", new String[]{String.valueOf(id)});
+            d.setTransactionSuccessful();
+        } finally {
+            d.endTransaction();
+        }
         reloadShops(d);
         reloadZones(d);
+    }
+
+    private static double finite(double v) {
+        return (Double.isNaN(v) || Double.isInfinite(v)) ? 0 : v;
+    }
+
+    private static String clampText(String s, int maxLen) {
+        if (s == null) {
+            return "";
+        }
+        String t = s.trim();
+        return t.length() > maxLen ? t.substring(0, maxLen) : t;
+    }
+
+    private static String escapeLike(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private static void safeExec(SQLiteDatabase d, String sql) {
@@ -534,7 +580,8 @@ final class Db extends SQLiteOpenHelper {
             + "id INTEGER PRIMARY KEY AUTOINCREMENT, started INTEGER NOT NULL, ended INTEGER NOT NULL)";
 
     static double r2(double v) {
-        return Math.round(v * 100.0) / 100.0;
+        double safe = finite(v);
+        return Math.round(safe * 100.0) / 100.0;
     }
 
     /** A number the way a person writes it: 120, not 120.0. */
@@ -664,8 +711,8 @@ final class Db extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("shift", shiftId);
         v.put("shop", shop);
-        v.put("amount", r2(amount));
-        v.put("note", note == null ? "" : note.trim());
+        v.put("amount", r2(finite(amount)));
+        v.put("note", clampText(note, 200));
         v.put("ts", System.currentTimeMillis());
         return getWritableDatabase().insert("shift_adjustments", null, v);
     }
@@ -716,17 +763,34 @@ final class Db extends SQLiteOpenHelper {
         long now = System.currentTimeMillis();
         d.beginTransaction();
         try {
-            closeShiftInside(d, shiftId, t, label, now);
+            closeShiftInside(d, shiftId, t, clampText(label, 120), now);
             d.setTransactionSuccessful();
         } finally {
             d.endTransaction();
         }
     }
 
-    /** Closes the old shift cleanly under its own day and immediately starts a new shift for today. */
+    /** Closes the old shift and starts today's new shift atomically in one transaction. */
     long closeAndStartShift(long oldShiftId, Totals t, String label) {
-        closeShift(oldShiftId, t, label);
-        return startShift();
+        SQLiteDatabase d = getWritableDatabase();
+        long now = System.currentTimeMillis();
+        long newId;
+        d.beginTransaction();
+        try {
+            closeShiftInside(d, oldShiftId, t, clampText(label, 120), now);
+            ContentValues v = new ContentValues();
+            v.put("day", Shift.today());
+            v.put("started", now);
+            v.put("closed", 0);
+            v.put("keepalive", 0);
+            v.put("paid_b", 0);
+            v.put("paid_z", 0);
+            newId = d.insert("shifts", null, v);
+            d.setTransactionSuccessful();
+        } finally {
+            d.endTransaction();
+        }
+        return newId;
     }
 
     private void closeShiftInside(SQLiteDatabase d, long shiftId, Totals t, String label, long now) {
@@ -742,12 +806,12 @@ final class Db extends SQLiteOpenHelper {
             v.put("day", day);
             v.put("at", now);
             v.put("n", t.n);
-            v.put("sales", t.sales);
-            v.put("discount", t.discount);
-            v.put("fee", t.fee);
-            v.put("visa", t.visa);
-            v.put("cash", t.cash);
-            v.put("net", t.net);
+            v.put("sales", r2(t.sales));
+            v.put("discount", r2(t.discount));
+            v.put("fee", r2(t.fee));
+            v.put("visa", r2(t.visa));
+            v.put("cash", r2(t.cash));
+            v.put("net", r2(t.net));
             v.put("label", label == null ? "" : label);
             d.insert("closings", null, v);
         }
@@ -760,24 +824,26 @@ final class Db extends SQLiteOpenHelper {
 
     long addOrder(long shiftId, int shop, String invoice, double total, double discount, double fee,
                   int zone, int payMode, double visaAmount, long ts, int state, String note) {
-        String cleanInv = Ui.normalizeDigits(invoice == null ? "" : invoice.trim());
-        double disc = r2(Math.max(0, Math.min(total, discount)));
-        double payable = r2(Math.max(0, total - disc));
-        double va = payMode == PAY_SPLIT ? r2(Math.max(0, Math.min(payable, visaAmount))) : 0;
+        String cleanInv = clampText(Ui.normalizeDigits(invoice == null ? "" : invoice), 40);
+        double safeTotal = r2(Math.max(0, finite(total)));
+        double safeFee = r2(Math.max(0, finite(fee)));
+        double disc = r2(Math.max(0, Math.min(safeTotal, finite(discount))));
+        double payable = r2(Math.max(0, safeTotal - disc));
+        double va = payMode == PAY_SPLIT ? r2(Math.max(0, Math.min(payable, finite(visaAmount)))) : 0;
         int storedVisa = payMode == PAY_SPLIT ? PAY_SPLIT : (payMode == PAY_VISA ? PAY_VISA : PAY_CASH);
         ContentValues v = new ContentValues();
         v.put("shift", shiftId);
         v.put("shop", shop);
         v.put("invoice", cleanInv);
-        v.put("total", r2(total));
+        v.put("total", safeTotal);
         v.put("discount", disc);
-        v.put("fee", r2(fee));
-        v.put("zone", zone);
+        v.put("fee", safeFee);
+        v.put("zone", Math.max(0, zone));
         v.put("visa", storedVisa);
         v.put("visa_amount", va);
         v.put("ts", ts);
         v.put("state", state);
-        v.put("note", note == null ? "" : note.trim());
+        v.put("note", clampText(note, 300));
         return getWritableDatabase().insert("orders", null, v);
     }
 
@@ -872,70 +938,88 @@ final class Db extends SQLiteOpenHelper {
 
     boolean updateOrder(long id, int shop, String invoice, double total, double discount, double fee,
                         int zone, int payMode, double visaAmount, String note) {
-        Order before = order(id);
-        if (before == null) {
-            return false;
+        SQLiteDatabase d = getWritableDatabase();
+        d.beginTransaction();
+        try {
+            Order before = order(id);
+            if (before == null) {
+                return false;
+            }
+            String cleanInv = clampText(Ui.normalizeDigits(invoice == null ? "" : invoice), 40);
+            double safeTotal = r2(Math.max(0, finite(total)));
+            double safeFee = r2(Math.max(0, finite(fee)));
+            double disc = r2(Math.max(0, Math.min(safeTotal, finite(discount))));
+            double payable = r2(Math.max(0, safeTotal - disc));
+            double va = payMode == PAY_SPLIT ? r2(Math.max(0, Math.min(payable, finite(visaAmount)))) : 0;
+            int storedVisa = payMode == PAY_SPLIT ? PAY_SPLIT : (payMode == PAY_VISA ? PAY_VISA : PAY_CASH);
+            int safeZone = Math.max(0, zone);
+            String cleanNote = clampText(note, 300);
+            ContentValues v = new ContentValues();
+            v.put("shop", shop);
+            v.put("invoice", cleanInv);
+            v.put("total", safeTotal);
+            v.put("discount", disc);
+            v.put("fee", safeFee);
+            v.put("zone", safeZone);
+            v.put("visa", storedVisa);
+            v.put("visa_amount", va);
+            v.put("note", cleanNote);
+            int rows = d.update("orders", v, "id = ?", new String[]{String.valueOf(id)});
+            if (rows <= 0) {
+                return false;
+            }
+            String changes = changes(before, shop, cleanInv, safeTotal, disc, safeFee, safeZone, storedVisa, va, cleanNote);
+            if (changes.length() > 0) {
+                logEdit(id, changes);
+            }
+            syncClosing(before.shift);
+            d.setTransactionSuccessful();
+            return true;
+        } finally {
+            d.endTransaction();
         }
-        String cleanInv = Ui.normalizeDigits(invoice == null ? "" : invoice.trim());
-        double disc = r2(Math.max(0, Math.min(total, discount)));
-        double payable = r2(Math.max(0, total - disc));
-        double va = payMode == PAY_SPLIT ? r2(Math.max(0, Math.min(payable, visaAmount))) : 0;
-        int storedVisa = payMode == PAY_SPLIT ? PAY_SPLIT : (payMode == PAY_VISA ? PAY_VISA : PAY_CASH);
-        String cleanNote = note == null ? "" : note.trim();
-        ContentValues v = new ContentValues();
-        v.put("shop", shop);
-        v.put("invoice", cleanInv);
-        v.put("total", r2(total));
-        v.put("discount", disc);
-        v.put("fee", r2(fee));
-        v.put("zone", zone);
-        v.put("visa", storedVisa);
-        v.put("visa_amount", va);
-        v.put("note", cleanNote);
-        int rows = getWritableDatabase().update("orders", v, "id = ?",
-                new String[]{String.valueOf(id)});
-        if (rows <= 0) {
-            return false;
-        }
-        String changes = changes(before, shop, cleanInv, total, disc, fee, zone, storedVisa, va, cleanNote);
-        if (changes.length() > 0) {
-            logEdit(id, changes);
-        }
-        syncClosing(before.shift);
-        return true;
     }
 
-    /** Moves an order to a shift on another day, keeping its edit history and updating both closings. */
+    /** Moves an order to a shift on another day, keeping its edit history and updating both closings atomically. */
     boolean moveOrderToDay(long orderId, String targetDay) {
-        Order o = order(orderId);
-        if (o == null || targetDay == null || targetDay.equals(o.day)) {
+        if (!Shift.isValidDay(targetDay)) {
             return false;
         }
-        long oldShiftId = o.shift;
-        long targetShiftId = -1;
         SQLiteDatabase d = getWritableDatabase();
-        Cursor c = d.rawQuery(
-                "SELECT id FROM shifts WHERE day = ? ORDER BY closed ASC, id DESC LIMIT 1",
-                new String[]{targetDay});
-        if (c.moveToFirst()) {
-            targetShiftId = c.getLong(0);
+        d.beginTransaction();
+        try {
+            Order o = order(orderId);
+            if (o == null || targetDay.equals(o.day)) {
+                return false;
+            }
+            long oldShiftId = o.shift;
+            long targetShiftId = -1;
+            Cursor c = d.rawQuery(
+                    "SELECT id FROM shifts WHERE day = ? ORDER BY closed ASC, id DESC LIMIT 1",
+                    new String[]{targetDay});
+            if (c.moveToFirst()) {
+                targetShiftId = c.getLong(0);
+            }
+            c.close();
+            if (targetShiftId <= 0) {
+                long now = System.currentTimeMillis();
+                boolean isToday = targetDay.equals(Shift.today());
+                targetShiftId = startShiftOnDay(targetDay, Shift.dayStart(targetDay), isToday ? 0 : now);
+            }
+            ContentValues v = new ContentValues();
+            v.put("shift", targetShiftId);
+            int rows = d.update("orders", v, "id = ?", new String[]{String.valueOf(orderId)});
+            if (rows <= 0) {
+                return false;
+            }
+            logEdit(orderId, "نقل اليوم: " + Shift.label(o.day) + " ← " + Shift.label(targetDay));
+            syncClosing(oldShiftId);
+            syncClosing(targetShiftId);
+            d.setTransactionSuccessful();
+            return true;
+        } finally {
+            d.endTransaction();
         }
-        c.close();
-        if (targetShiftId <= 0) {
-            long now = System.currentTimeMillis();
-            boolean isToday = targetDay.equals(Shift.today());
-            targetShiftId = startShiftOnDay(targetDay, Shift.dayStart(targetDay), isToday ? 0 : now);
-        }
-        ContentValues v = new ContentValues();
-        v.put("shift", targetShiftId);
-        int rows = d.update("orders", v, "id = ?", new String[]{String.valueOf(orderId)});
-        if (rows <= 0) {
-            return false;
-        }
-        logEdit(orderId, "نقل اليوم: " + Shift.label(o.day) + " ← " + Shift.label(targetDay));
-        syncClosing(oldShiftId);
-        syncClosing(targetShiftId);
-        return true;
     }
 
     private static String payLabel(int mode, double visaAmount) {
@@ -971,15 +1055,16 @@ final class Db extends SQLiteOpenHelper {
         sb.append(field).append(": ").append(from).append(" ← ").append(to);
     }
 
-    /** Finds an order by its number in the recent past. */
+    /** Finds an order by its number in the recent past, escaping LIKE wildcards. */
     List<Order> search(String invoice) {
-        if (invoice == null || invoice.trim().length() == 0) {
+        String raw = clampText(invoice, 40);
+        if (raw.length() == 0) {
             return new ArrayList<>();
         }
-        String q = Ui.normalizeDigits(invoice.trim());
+        String q = escapeLike(Ui.normalizeDigits(raw));
         return queryOrders(
                 "SELECT " + COLS + " FROM orders o JOIN shifts s ON s.id = o.shift"
-                        + " WHERE o.invoice LIKE ? ORDER BY o.ts DESC LIMIT 60",
+                        + " WHERE o.invoice LIKE ? ESCAPE '\\' ORDER BY o.ts DESC LIMIT 60",
                 new String[]{"%" + q + "%"});
     }
 
@@ -995,30 +1080,44 @@ final class Db extends SQLiteOpenHelper {
         Totals t = totalsOfShift(shiftId);
         ContentValues v = new ContentValues();
         v.put("n", t.n);
-        v.put("sales", t.sales);
-        v.put("discount", t.discount);
-        v.put("fee", t.fee);
-        v.put("visa", t.visa);
-        v.put("cash", t.cash);
-        v.put("net", t.net);
+        v.put("sales", r2(t.sales));
+        v.put("discount", r2(t.discount));
+        v.put("fee", r2(t.fee));
+        v.put("visa", r2(t.visa));
+        v.put("cash", r2(t.cash));
+        v.put("net", r2(t.net));
         getWritableDatabase().update("closings", v, "shift = ?", new String[]{String.valueOf(shiftId)});
     }
 
     void confirmOrder(long id) {
-        Order o = order(id);
-        ContentValues v = new ContentValues();
-        v.put("state", NEW);
-        getWritableDatabase().update("orders", v, "id = ?", new String[]{String.valueOf(id)});
-        if (o != null) {
-            syncClosing(o.shift);
+        SQLiteDatabase d = getWritableDatabase();
+        d.beginTransaction();
+        try {
+            Order o = order(id);
+            ContentValues v = new ContentValues();
+            v.put("state", NEW);
+            d.update("orders", v, "id = ?", new String[]{String.valueOf(id)});
+            if (o != null) {
+                syncClosing(o.shift);
+            }
+            d.setTransactionSuccessful();
+        } finally {
+            d.endTransaction();
         }
     }
 
     void deleteOrder(long id) {
-        Order o = order(id);
-        getWritableDatabase().delete("orders", "id = ?", new String[]{String.valueOf(id)});
-        if (o != null) {
-            syncClosing(o.shift);
+        SQLiteDatabase d = getWritableDatabase();
+        d.beginTransaction();
+        try {
+            Order o = order(id);
+            d.delete("orders", "id = ?", new String[]{String.valueOf(id)});
+            if (o != null) {
+                syncClosing(o.shift);
+            }
+            d.setTransactionSuccessful();
+        } finally {
+            d.endTransaction();
         }
     }
 
@@ -1142,30 +1241,44 @@ final class Db extends SQLiteOpenHelper {
         return out;
     }
 
-    /** Puts a deleted order back with its exact id and split payment, keeping edit history intact. */
+    /** Puts a deleted order back atomically with its exact id and split payment, keeping edit history intact. */
     long restoreOrder(Order o) {
-        ContentValues v = new ContentValues();
-        if (o.id > 0) {
-            v.put("id", o.id);
+        if (o == null) {
+            return -1;
         }
-        v.put("shift", o.shift);
-        v.put("shop", o.shop);
-        v.put("invoice", o.invoice);
-        v.put("total", o.total);
-        v.put("discount", o.discount);
-        v.put("fee", o.fee);
-        v.put("zone", o.zone);
-        int storedVisa = o.payMode == PAY_SPLIT ? PAY_SPLIT : (o.payMode == PAY_VISA || o.visa ? PAY_VISA : PAY_CASH);
-        v.put("visa", storedVisa);
-        v.put("visa_amount", o.payMode == PAY_SPLIT ? o.visaAmount : 0);
-        v.put("ts", o.ts);
-        v.put("state", o.state);
-        v.put("note", o.note == null ? "" : o.note);
-        long id = getWritableDatabase().insertWithOnConflict("orders", null, v, SQLiteDatabase.CONFLICT_REPLACE);
-        if (id > 0) {
-            syncClosing(o.shift);
+        SQLiteDatabase d = getWritableDatabase();
+        d.beginTransaction();
+        try {
+            double safeTotal = r2(Math.max(0, finite(o.total)));
+            double safeDisc = r2(Math.max(0, Math.min(safeTotal, finite(o.discount))));
+            double payable = r2(Math.max(0, safeTotal - safeDisc));
+            double safeVisa = o.payMode == PAY_SPLIT ? r2(Math.max(0, Math.min(payable, finite(o.visaAmount)))) : 0;
+            ContentValues v = new ContentValues();
+            if (o.id > 0) {
+                v.put("id", o.id);
+            }
+            v.put("shift", o.shift);
+            v.put("shop", o.shop);
+            v.put("invoice", clampText(Ui.normalizeDigits(o.invoice == null ? "" : o.invoice), 40));
+            v.put("total", safeTotal);
+            v.put("discount", safeDisc);
+            v.put("fee", r2(Math.max(0, finite(o.fee))));
+            v.put("zone", Math.max(0, o.zone));
+            int storedVisa = o.payMode == PAY_SPLIT ? PAY_SPLIT : (o.payMode == PAY_VISA || o.visa ? PAY_VISA : PAY_CASH);
+            v.put("visa", storedVisa);
+            v.put("visa_amount", safeVisa);
+            v.put("ts", o.ts);
+            v.put("state", o.state);
+            v.put("note", clampText(o.note, 300));
+            long id = d.insertWithOnConflict("orders", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+            if (id > 0) {
+                syncClosing(o.shift);
+            }
+            d.setTransactionSuccessful();
+            return id;
+        } finally {
+            d.endTransaction();
         }
-        return id;
     }
 
     /** Cleans up edit-history entries belonging to permanently deleted orders. */
@@ -1187,10 +1300,11 @@ final class Db extends SQLiteOpenHelper {
     /** One month of work: how much, how many, and the day that carried the highest net. */
     Month monthStats(String prefix) {
         Month m = new Month();
+        String safePrefix = escapeLike(prefix);
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT s.day, COUNT(o.id), SUM(o.total), SUM(o.discount), SUM(o.fee) FROM orders o"
-                        + " JOIN shifts s ON s.id = o.shift WHERE s.day LIKE ? AND o.state = ?"
-                        + " GROUP BY s.day", new String[]{prefix + "%", String.valueOf(NEW)});
+                        + " JOIN shifts s ON s.id = o.shift WHERE s.day LIKE ? ESCAPE '\\' AND o.state = ?"
+                        + " GROUP BY s.day", new String[]{safePrefix + "%", String.valueOf(NEW)});
         while (c.moveToNext()) {
             String day = c.getString(0);
             int n = c.getInt(1);
@@ -1268,15 +1382,18 @@ final class Db extends SQLiteOpenHelper {
     /** day -> {orders, closedShift} for the month that starts with prefix «yyyy-MM». */
     Map<String, int[]> month(String prefix) {
         Map<String, int[]> out = new LinkedHashMap<>();
+        String safePrefix = escapeLike(prefix);
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT s.day, COUNT(o.id) FROM orders o JOIN shifts s ON s.id = o.shift"
-                        + " WHERE s.day LIKE ? AND o.state = ? GROUP BY s.day", new String[]{prefix + "%", String.valueOf(NEW)});
+                        + " WHERE s.day LIKE ? ESCAPE '\\' AND o.state = ? GROUP BY s.day",
+                new String[]{safePrefix + "%", String.valueOf(NEW)});
         while (c.moveToNext()) {
             out.put(c.getString(0), new int[]{c.getInt(1), 0});
         }
         c.close();
         Cursor k = getReadableDatabase().rawQuery(
-                "SELECT day, COUNT(*) FROM closings WHERE day LIKE ? GROUP BY day", new String[]{prefix + "%"});
+                "SELECT day, COUNT(*) FROM closings WHERE day LIKE ? ESCAPE '\\' GROUP BY day",
+                new String[]{safePrefix + "%"});
         while (k.moveToNext()) {
             String day = k.getString(0);
             int[] v = out.get(day);

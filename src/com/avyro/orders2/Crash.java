@@ -118,6 +118,8 @@ final class Crash {
         }
     }
 
+    private static final int MAX_READ_BYTES = 64 * 1024;
+
     /** The last crash, if there is one waiting to be read. */
     static String pending(Context c) {
         File file = file(c);
@@ -127,9 +129,12 @@ final class Crash {
         try (FileInputStream in = new FileInputStream(file);
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
+            int total = 0;
             int read;
-            while ((read = in.read(buffer)) > 0) {
-                out.write(buffer, 0, read);
+            while ((read = in.read(buffer)) > 0 && total < MAX_READ_BYTES) {
+                int take = Math.min(read, MAX_READ_BYTES - total);
+                out.write(buffer, 0, take);
+                total += take;
             }
             return out.toString("UTF-8");
         } catch (Throwable e) {

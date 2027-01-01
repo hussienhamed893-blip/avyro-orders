@@ -956,7 +956,11 @@ final class Ui {
     static double parseNumber(String raw) {
         try {
             String c = cleanNumber(raw);
-            return c.length() == 0 ? 0 : Double.parseDouble(c);
+            if (c.length() == 0) {
+                return 0;
+            }
+            double v = Double.parseDouble(c);
+            return (Double.isNaN(v) || Double.isInfinite(v)) ? 0 : v;
         } catch (Exception e) {
             return 0;
         }
